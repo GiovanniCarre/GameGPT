@@ -30,16 +30,13 @@ export function TaxEditor({policy,change,currency,thresholds,accounts}:{policy:E
   }
   return <>
     <div className="economy-section-title"><h2>Projet de loi fiscale</h2><span>Les modifications restent un projet jusqu’au vote.</span></div>
-    <p className="economy-note">Déplacez les curseurs ou saisissez une valeur précise. Les recettes dépendent de l’assiette, de l’activité et du recouvrement.</p>
     <div className="tax-fields">{core.map(([key,label,max,unit])=><RateControl key={key} label={label} value={policy[key]} max={max} unit={unit} step={key==='carbon'?1:0.1} change={n=>setRate(key,n)}/>)}</div>
     <h3>Impôt progressif sur le revenu</h3>
-    <p className="economy-note">Chaque taux s’applique uniquement à sa tranche. Les taux restent croissants. France : barème 2025 sur les revenus 2024, pour une part, sans niches ni quotient familial. Autres pays : barème de jeu adapté au revenu par habitant.</p>
     <div className="income-brackets">{policy.income_rates.map((rate,i)=>{
       const label=i===0?`Jusqu’à ${decimal(thresholds[0],0)} ${symbol}`:i===4?`Au-delà de ${decimal(thresholds[3],0)} ${symbol}`:`De ${decimal(thresholds[i-1],0)} à ${decimal(thresholds[i],0)} ${symbol}`;
       return <RateControl key={i} label={`Tranche ${i+1} · ${label}`} value={rate} min={i>0?policy.income_rates[i-1]:0} max={i<4?policy.income_rates[i+1]:65} step={1} change={n=>change({...policy,income_rates:policy.income_rates.map((old,k)=>k===i?n:old)})}/>;
     })}</div>
     <div className="economy-section-title"><h2>Vos taxes supplémentaires</h2><span>{taxes.length} / 12 taxes</span></div>
-    <p className="economy-note">Créez une taxe, choisissez son assiette puis réglez son taux. Elle s’ajoute aux impôts existants après le vote ; sa suppression prend aussi effet au prochain minuit. Assiettes de jeu : consommation 55 %, revenus 50 %, bénéfices 18 % du PIB et patrimoine immobilier 280 % du PIB. Le prélèvement supplémentaire total est limité à 20 % du PIB avant réactions économiques.</p>
     <form className="add-tax-form" onSubmit={event=>{event.preventDefault();add();}}>
       <label>Nom de la nouvelle taxe<input aria-label="Nom de la nouvelle taxe" maxLength={60} required placeholder="Ex. Contribution aux infrastructures" value={name} onChange={event=>setName(event.target.value)}/></label>
       <label>Assiette de la nouvelle taxe<select aria-label="Assiette de la nouvelle taxe" value={base} onChange={event=>setBase(event.target.value as CustomTax['base'])}>{taxBases.map(b=><option key={b.id} value={b.id}>{b.name}</option>)}</select></label>

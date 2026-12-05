@@ -9,7 +9,6 @@ export const sectorIcons={education:BookOpen,police:ShieldCheck,military:Flag,he
 export function MinistryOverview({economy,policy,change,accounts,open}:{economy:EconomyView;policy:EconomicPolicy;change:(next:EconomicPolicy)=>void;accounts:Accounts|null;open:(index:number)=>void}) {
   return <>
     <div className="economy-section-title"><h2>Budgets du gouvernement</h2><span>Neuf portefeuilles · un seul équilibre public</span></div>
-    <p className="economy-note">Réglez les enveloppes ici ou ouvrez un domaine pour répartir ses priorités. Tous les changements font partie du même projet de loi et de budget.</p>
     <label className="budget-indexation"><input type="checkbox" checked={policy.index_budgets} onChange={event=>change({...policy,index_budgets:event.target.checked})}/>Indexer les enveloppes sur les prix à la consommation</label>
     <div className="ministry-overview-grid">{sectors.map(sector=>{
       const Icon=sectorIcons[sector.icon];
@@ -41,7 +40,6 @@ export function MinistryPanel({sector,economy,policy,change,accounts,estimating,
     {index===5&&prisons?.initialized&&<section className="prison-balance"><strong>Situation pénitentiaire de la partie</strong><div><span><small>Détenus</small><b>{decimal(prisons.prisoners,0)}</b></span><span><small>Places disponibles</small><b>{decimal(prisons.capacity,0)}</b></span><span><small>Occupation</small><b>{decimal(prisons.occupancy,1)} %</b></span></div><p>La capacité suit progressivement les moyens du programme Prisons sur trois ans. Les tribunaux influencent les sorties ; emploi et moyens policiers influencent les admissions. Baseline et coefficients sont des paramètres de jeu.</p></section>}
     <section className="ministry-budget"><h3>Financement du ministère</h3><p>Augmentez ou réduisez l’enveloppe totale. Un financement supplémentaire accroît les dépenses du pays ; son effet sur les moyens prend du temps.</p><PolicySlider label={`Budget ${sector.title}`} value={policy.ministry_multipliers[index]*100} min={25} max={300} step={1} unit="% du budget de référence" change={setBudget}/><label className="budget-indexation"><input type="checkbox" checked={policy.index_budgets} onChange={event=>change({...policy,index_budgets:event.target.checked})}/>Indexer tous les budgets sur les prix à la consommation</label></section>
     <div className="economy-section-title"><h2>Répartir les priorités</h2><span>Total : {decimal(allocations.reduce((sum,value)=>sum+value,0),0)} % de l’enveloppe</span></div>
-    <p className="ministry-allocation-help">Déplacer un curseur rééquilibre les deux autres. Répartir le même budget ne crée pas de dépenses supplémentaires.</p>
     <div className="ministry-programs">{sector.programs.map((name,program)=>{
       const capacity=capacities[program];
       const currentShare=economy.policy.sector_allocations?.[index]?.[program]??reference[program];
@@ -57,6 +55,5 @@ export function MinistryPanel({sector,economy,policy,change,accounts,estimating,
       </article>;
     })}</div>
     <div className="ministry-impact"><Info size={18}/><div><strong>Conséquences des décisions</strong><p>{sector.impact}</p><small>{sector.delay} Le Parlement vote après 72 heures ; une loi adoptée entre en vigueur au prochain minuit.</small></div></div>
-    <p className="ministry-reference-note">Les programmes, parts de référence et indices sont des paramètres du scénario. Les capacités évoluent entre 15 et 200 dans le modèle ; elles ne sont pas des effectifs, des performances observées ou des budgets ministériels officiels.</p>
   </div>;
 }
