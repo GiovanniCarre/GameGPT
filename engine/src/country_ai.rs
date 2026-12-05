@@ -45,7 +45,12 @@ impl Operations {
             let emergency=war&&(occupation>=0.25||worst_score<=-50.);
             let threatened=war&&(occupation>=0.05||worst_score<=-20.);
             let strategy=n.world.governments.iter().find(|g|g.code==code).map(|g|g.strategy.as_str()).unwrap_or("fiscal");
-            let mut budget=r.gdp*(if emergency{0.0015}else if threatened{0.0008}else if war{0.00025}else if strategy=="military"{0.00012}else{0.00006})*if r.debt/r.gdp>1.3{0.35}else{1.};let initial=budget;
+            // After restructuring, access to military funding recovers gradually
+            // over the same two years as the sovereign risk premium.
+            let recovery=self.finances.iter().find(|f|f.country==code&&f.penalty_until>hour)
+                .map(|f|1.-0.6*((f.penalty_until-hour) as f64/17_520.).clamp(0.,1.))
+                .unwrap_or(1.);
+            let mut budget=r.gdp*(if emergency{0.0015}else if threatened{0.0008}else if war{0.00025}else if strategy=="military"{0.00012}else{0.00006})*(if r.debt/r.gdp>1.3{0.35}else{1.})*recovery;let initial=budget;
             let base=self.bases.iter().filter(|b|b.country==code&&b.health>0.&&b.ready_hour<=hour&&n.controls.iter().find(|v|v.region_id==b.region_id).is_none_or(|v|v.owner==code)).max_by(|a,b|a.health.total_cmp(&b.health)).cloned();
             if let Some(base)=base{
                 // Foreign supplies are purchased from the same finite resource model.

@@ -82,7 +82,28 @@ impl Operations{
         for i in 0..self.campaigns.len(){let c=self.campaigns[i].clone();if !c.active{continue;}
             let ai=self.groups.iter().enumerate().filter(|(_,g)|g.country==c.a&&g.ready_hour<=hour&&g.status!="destroyed"&&["infantry","armor"].contains(&g.branch.as_str())).map(|(i,_)|i).collect::<Vec<_>>();let bi=self.groups.iter().enumerate().filter(|(_,g)|g.country==c.b&&g.ready_hour<=hour&&g.status!="destroyed"&&["infantry","armor"].contains(&g.branch.as_str())).map(|(i,_)|i).collect::<Vec<_>>();
             let mut la=0.;let mut lb=0.;
-            for &a in &ai{for &b in &bi{if distance(self.groups[a].position,self.groups[b].position)>45.{continue;}let ga=self.groups[a].clone();let gb=self.groups[b].clone();let contact_range=if ["infantry","armor"].contains(&ga.branch.as_str())&&["infantry","armor"].contains(&gb.branch.as_str()){45.}else{120.};if distance(ga.position,gb.position)>contact_range{continue;}let pa=self.battle_power(&ga,n,e);let pb=self.battle_power(&gb,n,e);let total=(pa+pb).max(1.);let opponents_a=bi.iter().filter(|&&j|distance(ga.position,self.groups[j].position)<=45.).count().max(1) as f64;let opponents_b=ai.iter().filter(|&&j|distance(gb.position,self.groups[j].position)<=45.).count().max(1) as f64;let al=(ga.personnel*0.0015/opponents_a*pb/total*(pb/pa.max(1.)).sqrt().clamp(0.25,12.)).min(ga.personnel);let bl=(gb.personnel*0.0015/opponents_b*pa/total*(pa/pb.max(1.)).sqrt().clamp(0.25,12.)).min(gb.personnel);let ea=if ga.personnel-al<1.{ga.equipment}else{ga.equipment*al/ga.personnel.max(1.)};let eb=if gb.personnel-bl<1.{gb.equipment}else{gb.equipment*bl/gb.personnel.max(1.)};self.groups[a].equipment=(self.groups[a].equipment-ea).max(0.);self.groups[b].equipment=(self.groups[b].equipment-eb).max(0.);self.material_loss(c.id,&c.a,&ga.branch,ea);self.material_loss(c.id,&c.b,&gb.branch,eb);self.groups[a].personnel-=al;self.groups[b].personnel-=bl;self.groups[a].organization=(self.groups[a].organization-al/ga.personnel.max(1.)*4.).max(0.);self.groups[b].organization=(self.groups[b].organization-bl/gb.personnel.max(1.)*4.).max(0.);la+=al;lb+=bl;self.city_combat(&c,&c.a,hour,ga.position,al,bl);self.city_combat(&c,&c.b,hour,gb.position,bl,al);self.change_stock(n,&ga.country,"ammunition",-ga.personnel*0.0000002/opponents_a,&e.profile.code);self.change_stock(n,&gb.country,"ammunition",-gb.personnel*0.0000002/opponents_b,&e.profile.code);}}
+            // Count contacts once per hour. A formation fighting several groups
+            // shares its personnel and combat power across those engagements.
+            let mut contacts:Vec<(usize,usize)>=Vec::new();
+            for &a in &ai{for &b in &bi{if distance(self.groups[a].position,self.groups[b].position)<=45.{contacts.push((a,b));}}}
+            let mut opponents=std::collections::HashMap::<usize,usize>::new();
+            for &(a,b) in &contacts{*opponents.entry(a).or_default()+=1;*opponents.entry(b).or_default()+=1;}
+            for (a,b) in contacts{
+                let ga=self.groups[a].clone();let gb=self.groups[b].clone();
+                if ga.personnel<=0.||gb.personnel<=0.{continue;}
+                let count_a=*opponents.get(&a).unwrap_or(&1) as f64;let count_b=*opponents.get(&b).unwrap_or(&1) as f64;
+                let pa=self.battle_power(&ga,n,e)/count_a;let pb=self.battle_power(&gb,n,e)/count_b;let total=(pa+pb).max(1.);
+                let al=(ga.personnel/count_a*0.0015*pb/total*(pb/pa.max(1.)).sqrt().clamp(0.5,2.)).min(ga.personnel);
+                let bl=(gb.personnel/count_b*0.0015*pa/total*(pa/pb.max(1.)).sqrt().clamp(0.5,2.)).min(gb.personnel);
+                let ea=if ga.personnel-al<1.{ga.equipment}else{ga.equipment*al/ga.personnel.max(1.)};
+                let eb=if gb.personnel-bl<1.{gb.equipment}else{gb.equipment*bl/gb.personnel.max(1.)};
+                self.groups[a].equipment=(self.groups[a].equipment-ea).max(0.);self.groups[b].equipment=(self.groups[b].equipment-eb).max(0.);
+                self.material_loss(c.id,&c.a,&ga.branch,ea);self.material_loss(c.id,&c.b,&gb.branch,eb);
+                self.groups[a].personnel-=al;self.groups[b].personnel-=bl;
+                self.groups[a].organization=(self.groups[a].organization-al/ga.personnel.max(1.)*4.).max(0.);self.groups[b].organization=(self.groups[b].organization-bl/gb.personnel.max(1.)*4.).max(0.);
+                la+=al;lb+=bl;self.city_combat(&c,&c.a,hour,ga.position,al,bl);self.city_combat(&c,&c.b,hour,gb.position,bl,al);
+                self.change_stock(n,&ga.country,"ammunition",-ga.personnel*0.0000002/count_a,&e.profile.code);self.change_stock(n,&gb.country,"ammunition",-gb.personnel*0.0000002/count_b,&e.profile.code);
+            }
             self.casualties(n,e,&c.a,la,false);self.casualties(n,e,&c.b,lb,false);
             for g in self.groups.iter_mut().filter(|g|g.personnel<1.){g.status="destroyed".into();g.equipment=0.;g.destination=None;}
             let territorial=self.territorial_score(&c,n);
