@@ -92,7 +92,7 @@ impl Operations {
     }
     pub(crate) fn war_exhaustion(&self,code:&str,c:&crate::operations::Campaign,n:&Nation,e:&Economy,hour:u64)->f64{
         let (gdp,debt)=if code==e.profile.code{(e.gdp(),e.debt+e.arrears)}else{n.relations.iter().find(|r|r.code==code).map(|r|(r.gdp,r.debt)).unwrap_or((1.,0.))};
-        let nominal=self.groups.iter().filter(|g|g.country==code&&g.ready_hour<=hour).map(|g|g.nominal).sum::<f64>().max(1.);
+        let nominal=(self.groups.iter().filter(|g|g.country==code&&g.ready_hour<=hour).map(|g|g.nominal).sum::<f64>()+self.destroyed_nominal.get(code).map(|v|v[1]).unwrap_or(0.)).max(1.);
         let live=self.groups.iter().filter(|g|g.country==code&&g.ready_hour<=hour&&g.status!="destroyed").map(|g|g.personnel).sum::<f64>();
         let score=if c.a==code{c.score}else{-c.score};
         ((1.-live/nominal).max(0.)*55.+(debt/gdp-1.).max(0.)*25.+(-score).max(0.)*0.3+hour.saturating_sub(c.started_hour) as f64/720.*2.+if self.bankrupt(code){25.}else{0.}).clamp(0.,100.)

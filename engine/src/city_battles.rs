@@ -17,10 +17,16 @@ impl Operations {
             let c=&mut self.campaigns[i];c.last_report_hour=Some(hour);c.report_losses_a=c.losses_a;c.report_losses_b=c.losses_b;c.report_civilians=c.civilians;
         }
     }
-    pub(crate) fn city_combat(&mut self,c:&Campaign,actor:&str,hour:u64,position:Point,la:f64,lb:f64){
+    /// `index`: optional (ground groups, cities) grids; candidates are filtered exactly as a full scan would.
+    pub(crate) fn city_combat(&mut self,c:&Campaign,actor:&str,hour:u64,position:Point,la:f64,lb:f64,index:Option<(&crate::spatial::Grid,&crate::spatial::Grid)>){
         let enemy=if actor==c.a{&c.b}else{&c.a};
-        let Some(city)=self.cities.iter().filter(|v|v.controller()==enemy&&distance(v.position,position)<90.).min_by(|a,b|distance(a.position,position).total_cmp(&distance(b.position,position))).cloned()else{return;};
-        if !self.groups.iter().any(|g|g.country==actor&&g.ready_hour<=hour&&g.personnel>100.&&g.status!="destroyed"&&["infantry","armor"].contains(&g.branch.as_str())&&distance(g.position,city.position)<30.){return;}
+        let near_city=|v:&crate::operations::City|v.controller()==enemy&&distance(v.position,position)<90.;
+        let closest=|a:&&crate::operations::City,b:&&crate::operations::City|distance(a.position,position).total_cmp(&distance(b.position,position));
+        let city=match index{Some((_,cities))=>cities.near(position,90.).into_iter().map(|i|&self.cities[i]).filter(|v|near_city(v)).min_by(closest).cloned(),None=>self.cities.iter().filter(|v|near_city(v)).min_by(closest).cloned()};
+        let Some(city)=city else{return;};
+        let attacker=|g:&crate::operations::Group|g.country==actor&&g.ready_hour<=hour&&g.personnel>100.&&g.status!="destroyed"&&["infantry","armor"].contains(&g.branch.as_str())&&distance(g.position,city.position)<30.;
+        let present=match index{Some((groups,_))=>groups.near(city.position,30.).into_iter().any(|i|attacker(&self.groups[i])),None=>self.groups.iter().any(|g|attacker(g))};
+        if !present{return;}
         let index=if let Some(i)=self.battles.iter().position(|b|b.campaign==c.id&&b.city==city.id&&b.attacker==actor&&b.status=="active"){i}else{
             if self.battles.len()>=200{if let Some(i)=self.battles.iter().position(|b|b.status!="active"){self.battles.remove(i);}else{return;}}
             let id=self.id();self.battles.push(Battle{id,campaign:c.id,city:city.id,name:city.name.clone(),position:city.position,attacker:actor.into(),defender:enemy.clone(),started_hour:hour,updated_hour:hour,ended_hour:None,status:"active".into(),attackers:0.,defenders:0.,losses_a:0.,losses_b:0.,civilians:0.,siege_hours:0.,pressure_ratio:0.,capture_hours:None});
@@ -41,7 +47,7 @@ impl Operations {
                 if let Some(city)=closest{objectives.insert(city.id);}
             }
             let cities:Vec<_>=self.cities.iter().filter(|v|objectives.contains(&v.id)).cloned().collect();
-            for city in cities{self.city_combat(&c,actor,hour,city.position,0.,0.);}
+            for city in cities{self.city_combat(&c,actor,hour,city.position,0.,0.,None);}
         }}
         for i in 0..self.battles.len(){let battle=self.battles[i].clone();if battle.status!="active"{continue;}
             let live=self.campaigns.iter().any(|c|c.id==battle.campaign&&c.active)&&self.cities.iter().any(|v|v.id==battle.city&&v.controller()==battle.defender);

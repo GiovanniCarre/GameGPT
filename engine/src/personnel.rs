@@ -23,6 +23,82 @@ impl Operations {
             used.insert(i);used.insert(j);
         }
     }
+    /// Above GROUP_TARGET formations, a country merges only as many pairs as it has extra groups:
+    /// the smallest formations first, each with its nearest compatible neighbour (same branch,
+    /// same destination, same garrison). Armies in combat and manual orders are left untouched.
+    pub(crate) fn consolidate_groups(&mut self,n:&Nation,hour:u64){
+        const GROUP_TARGET:usize=30;
+        const MERGE_RADIUS_KM:f64=30.;
+        if hour%24!=0{return;}
+        let mut counts=std::collections::BTreeMap::<String,usize>::new();
+        for g in self.groups.iter().filter(|g|g.status!="destroyed"){*counts.entry(g.country.clone()).or_default()+=1;}
+        let mut absorbed=std::collections::HashMap::<u64,u64>::new();
+        for (code,count) in counts.into_iter().filter(|(_,count)|*count>GROUP_TARGET){
+            let mut needed=count-GROUP_TARGET;
+            // Same ceiling as split_player_infantry, so a merged group is never split again.
+            let limit=self.personnel(&code)*0.10;
+            let mut eligible:Vec<usize>=self.groups.iter().enumerate().filter(|(_,g)|{
+                g.country==code&&g.automatic&&g.attack_target.is_none()&&g.cooldown<=hour&&g.personnel>0.
+                &&["ready","recovering","training","moving"].contains(&g.status.as_str())
+                &&!n.counterpowers.revolts.iter().any(|r|r.status=="active"&&r.group==Some(g.id))
+                &&!self.missions.iter().any(|m|m.status=="pending"&&(m.group==g.id||(m.target_kind=="group"&&m.target_id==g.id)))
+            }).map(|(i,_)|i).collect();
+            eligible.sort_by(|a,b|self.groups[*a].personnel.total_cmp(&self.groups[*b].personnel).then(self.groups[*a].id.cmp(&self.groups[*b].id)));
+            let compatible=|a:&Group,b:&Group|{
+                a.branch==b.branch&&(a.ready_hour>hour)==(b.ready_hour>hour)
+                &&a.personnel+b.personnel<=limit
+                &&distance(a.position,b.position)<=MERGE_RADIUS_KM
+                &&match (a.destination,b.destination){(None,None)=>true,(Some(x),Some(y))=>distance(x,y)<=MERGE_RADIUS_KM,_=>false}
+                &&match (self.force_plan.garrisons.get(&a.id),self.force_plan.garrisons.get(&b.id)){(Some(x),Some(y))=>x==y,_=>true}
+            };
+            let mut pairs=vec![];let mut used=std::collections::HashSet::new();
+            for &i in &eligible{
+                if needed==0{break;}
+                if used.contains(&i){continue;}
+                let g=&self.groups[i];
+                let Some(j)=eligible.iter().copied().filter(|j|*j!=i&&!used.contains(j)&&compatible(g,&self.groups[*j]))
+                    .min_by(|a,b|distance(g.position,self.groups[*a].position).total_cmp(&distance(g.position,self.groups[*b].position)))else{continue;};
+                used.insert(i);used.insert(j);needed-=1;
+                // The larger formation keeps its name, plan and orders.
+                pairs.push(if self.groups[j].personnel>g.personnel{(j,i)}else{(i,j)});
+            }
+            for (keep,drop) in pairs{
+                let other=self.groups[drop].clone();let g=&mut self.groups[keep];
+                let combined=g.personnel+other.personnel;
+                g.organization=((g.organization*g.personnel+other.organization*other.personnel)/combined).clamp(0.,1.);
+                g.personnel=combined;g.nominal+=other.nominal;g.equipment+=other.equipment;
+                g.ready_hour=g.ready_hour.max(other.ready_hour);g.cooldown=g.cooldown.max(other.cooldown);
+                absorbed.insert(other.id,g.id);
+            }
+        }
+        if absorbed.is_empty(){return;}
+        // Merged formations disappear instead of piling up as destroyed entries.
+        self.groups.retain(|g|!absorbed.contains_key(&g.id));
+        for g in &mut self.groups{if let Some(t)=&mut g.attack_target{if t.kind=="group"{if let Some(id)=absorbed.get(&t.id){t.id=*id;}}}}
+        for id in absorbed.keys(){self.force_plan.garrisons.remove(id);}
+    }
+    /// Daily removal of destroyed formations that nothing references any more.
+    /// Their nominal strength is kept per country so capitulation and war fatigue are unchanged,
+    /// and each country keeps at least one entry so "has a military scenario" checks still hold.
+    pub(crate) fn purge_destroyed_groups(&mut self,n:&Nation,hour:u64){
+        if hour%24!=0{return;}
+        let mut referenced=std::collections::HashSet::new();
+        for m in self.missions.iter().filter(|m|m.status=="pending"){referenced.insert(m.group);if m.target_kind=="group"{referenced.insert(m.target_id);}}
+        for g in &self.groups{if let Some(t)=&g.attack_target{if t.kind=="group"{referenced.insert(t.id);}}}
+        for r in n.counterpowers.revolts.iter(){if let Some(id)=r.group{referenced.insert(id);}}
+        let purgeable=|g:&Group|g.status=="destroyed"&&g.ready_hour<=hour&&!referenced.contains(&g.id);
+        if !self.groups.iter().any(|g|purgeable(g)){return;}
+        // Keep the first entry of every country, whatever its state.
+        let mut first=std::collections::HashSet::new();
+        let keep:Vec<bool>=self.groups.iter().map(|g|first.insert(g.country.clone())||!purgeable(g)).collect();
+        for (g,_) in self.groups.iter().zip(&keep).filter(|(_,k)|!**k){
+            let lost=self.destroyed_nominal.entry(g.country.clone()).or_default();
+            if ["infantry","armor"].contains(&g.branch.as_str()){lost[0]+=g.nominal;}
+            lost[1]+=g.nominal;
+            self.force_plan.garrisons.remove(&g.id);
+        }
+        let mut flags=keep.into_iter();self.groups.retain(|_|flags.next().unwrap_or(true));
+    }
     pub(crate) fn split_player_infantry(&mut self,n:&Nation,e:&Economy,hour:u64) {
         if hour%24!=0{return;}
         let code=&e.profile.code;let limit=self.personnel(code)*0.10;
