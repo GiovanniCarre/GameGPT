@@ -25,7 +25,7 @@ mod fronts;
 mod military_ai;
 mod country_ai;
 mod world_ai;
-mod war_reports;mod war_economy;
+mod war_reports;mod war_economy;mod spatial;
 use axum::{
     Json, Router,
     extract::{Path, State},
