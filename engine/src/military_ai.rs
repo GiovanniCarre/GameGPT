@@ -1,0 +1,228 @@
+//! Local deterministic command decisions; player orders always take priority.
+use std::collections::HashMap;
+use serde::{Deserialize,Serialize};
+use crate::{operations::{Operations,Group,Point,distance,equipment},nation::Nation,economy::Economy};
+
+#[derive(Clone,Serialize,Deserialize)]
+pub struct Plan {pub mission:String,pub reason:String,pub campaign:Option<u64>,pub city:Option<u64>,pub position:Point,pub region:Option<u32>,pub decided_hour:u64,pub review_hour:u64}
+
+pub fn combat_power(g:&Group,n:&Nation,e:&Economy)->f64{
+    let material=(g.equipment/equipment(&g.branch,g.nominal).max(1.)).clamp(0.15,1.4);
+    let readiness=if g.country==e.profile.code{(e.services[3]/100.).clamp(0.35,1.3)*(n.military.policy.readiness/75.).clamp(0.3,1.4)}
+        else{n.world.governments.iter().find(|v|v.code==g.country).map(|v|v.readiness).unwrap_or(1.).clamp(0.5,1.8)};
+    let branch=match g.branch.as_str(){"armor"=>1.8,"air"=>2.5,"navy"=>1.4,"infantry"=>1.,_=>0.35};
+    let research=if g.country==e.profile.code&&n.development.has("network_warfare"){1.1}else{1.};
+    g.personnel*branch*(0.2+0.8*material)*(0.35+0.65*g.organization.clamp(0.,1.))*readiness*research
+}
+fn ground(g:&Group)->bool{["infantry","armor"].contains(&g.branch.as_str())}
+fn point_between(a:Point,b:Point,f:f64)->Point{let dx=(b[0]-a[0]+540.).rem_euclid(360.)-180.;[(a[0]+dx*f+540.).rem_euclid(360.)-180.,a[1]+(b[1]-a[1])*f]}
+
+impl Operations {
+    pub(crate) fn battle_power(&self,g:&Group,n:&Nation,e:&Economy)->f64{
+        // Apply the same stock penalties to every country, including the player.
+        let ammunition=self.resource_stock(n,&g.country,"ammunition",&e.profile.code);
+        let supply=(ammunition/10.).clamp(0.,1.);
+        combat_power(g,n,e)*(0.3+0.7*supply)
+    }
+    pub(crate) fn allied(&self,a:&str,b:&str,n:&Nation,e:&Economy)->bool{
+        if a==b{return true;}if self.fighting(a,b){return false;}
+        if a==e.profile.code{return n.relations.iter().any(|r|r.code==b&&r.alliance&&!r.sanctions);}
+        if b==e.profile.code{return n.relations.iter().any(|r|r.code==a&&r.alliance&&!r.sanctions);}
+        n.world.pairs.iter().any(|p|p.alliance&&!p.sanctions&&((p.a==a&&p.b==b)||(p.b==a&&p.a==b)))
+    }
+    pub(crate) fn ready_power(&self,country:&str,n:&Nation,e:&Economy,hour:u64)->f64{
+        self.groups.iter().filter(|g|g.country==country&&g.ready_hour<=hour&&g.status!="destroyed").map(|g|self.battle_power(g,n,e)*if ground(g){1.}else{0.35}).sum()
+    }
+    fn local_power(&self,country:&str,position:Point,radius:f64,n:&Nation,e:&Economy,hour:u64,land_only:bool)->f64{
+        self.groups.iter().filter(|g|g.country==country&&g.ready_hour<=hour&&g.status!="destroyed"&&(!land_only||ground(g))&&distance(g.position,position)<radius).map(|g|self.battle_power(g,n,e)).sum()
+    }
+    fn safe_base(&self,g:&Group,enemies:&[String],n:&Nation,e:&Economy,hour:u64)->Option<(Point,u32)>{
+        self.bases.iter().filter(|b|b.country==g.country&&b.health>20.&&b.ready_hour<=hour&&n.controls.iter().find(|v|v.region_id==b.region_id).is_none_or(|v|v.owner==g.country)).min_by(|a,b|{
+            let cost=|p:Point|distance(g.position,p)+enemies.iter().map(|enemy|self.local_power(enemy,p,180.,n,e,hour,true)/self.battle_power(g,n,e).max(1.)*1200.).sum::<f64>();cost(a.position).total_cmp(&cost(b.position))
+        }).map(|b|(b.position,b.region_id))
+    }
+    pub(crate) fn automatic_orders(&mut self,n:&Nation,e:&Economy,hour:u64){
+        let mut enemies_by_country=HashMap::<String,Vec<String>>::new();
+        for c in self.campaigns.iter().filter(|c|c.active){
+            enemies_by_country.entry(c.a.clone()).or_default().push(c.b.clone());
+            enemies_by_country.entry(c.b.clone()).or_default().push(c.a.clone());
+        }
+        // The strongest opposing army is the main front; reserve roughly 75% of
+        // available player ground personnel for it, choosing the nearest formations.
+        let primary=self.campaigns.iter().filter(|c|c.active&&(c.a==e.profile.code||c.b==e.profile.code)).max_by(|a,b|{
+            let enemy_a=if a.a==e.profile.code{a.b.as_str()}else{a.a.as_str()};
+            let enemy_b=if b.a==e.profile.code{b.b.as_str()}else{b.a.as_str()};
+            self.ready_power(enemy_a,n,e,hour).total_cmp(&self.ready_power(enemy_b,n,e,hour))
+        });
+        let mut priority_groups=std::collections::HashSet::<u64>::new();
+        if let Some(c)=primary{
+            let enemy=if c.a==e.profile.code{&c.b}else{&c.a};
+            let mut units:Vec<_>=self.groups.iter().filter(|g|g.country==e.profile.code&&g.automatic&&ground(g)&&g.status!="destroyed"&&g.ready_hour<=hour&&g.cooldown<=hour&&g.organization>=0.28&&g.personnel>=100.).collect();
+            let nearest=|g:&Group|self.bases.iter().filter(|b|b.country==*enemy&&b.health>0.).map(|b|distance(g.position,b.position)).fold(f64::INFINITY,f64::min);
+            units.sort_by(|a,b|nearest(a).total_cmp(&nearest(b)).then(a.id.cmp(&b.id)));
+            let total=units.iter().map(|g|g.personnel).sum::<f64>();let mut allocated=0.;
+            for g in units{if allocated<total*0.75{priority_groups.insert(g.id);allocated+=g.personnel;}}
+        }
+        let primary_id=primary.map(|c|c.id);
+        let mut commitments=HashMap::<(String,u64),f64>::new();
+        let mut assigned_city=HashMap::<u64,u64>::new();
+        // Include existing and manual approaches so the AI does not ignore promised reinforcements.
+        for g in self.groups.iter().filter(|g|ground(g)&&g.status!="destroyed"&&g.ready_hour<=hour){
+            let city=if g.automatic{g.ai_plan.as_ref().filter(|p|["advance","defend","regroup"].contains(&p.mission.as_str())).and_then(|p|p.city)}else{g.destination.and_then(|point|self.cities.iter().find(|c|distance(c.position,point)<2.).map(|c|c.id))};
+            if let Some(city)=city{*commitments.entry((g.country.clone(),city)).or_default()+=self.battle_power(g,n,e);assigned_city.insert(g.id,city);}
+        }
+        let mut order:Vec<_>=(0..self.groups.len()).collect();order.sort_by_key(|i|if ground(&self.groups[*i]){0}else{1});
+        for i in order{
+            let current=&self.groups[i];if !current.automatic||current.personnel<100.||current.ready_hour>hour||current.status=="destroyed"||current.cooldown>hour{continue;}
+            let enemies=enemies_by_country.get(&current.country).cloned().unwrap_or_default();
+            if enemies.is_empty()&&current.ai_plan.as_ref().is_some_and(|p|p.campaign.is_none()&&hour<p.review_hour){self.apply_ai_plan(i,hour);continue;}
+            let g=current.clone();
+            let danger=enemies.iter().map(|v|self.local_power(v,g.position,90.,n,e,hour,true)).sum::<f64>();
+            let friendly=self.local_power(&g.country,g.position,150.,n,e,hour,true).max(self.battle_power(&g,n,e));
+            let recovering=g.ai_plan.as_ref().is_some_and(|p|p.mission=="recover")&&g.organization<0.65;
+            let battered=g.organization<0.28||recovering||g.personnel/g.nominal.max(1.)<0.35;
+            let emergency=ground(&g)&&(battered||danger>friendly*2.5||(danger>friendly*1.8&&g.organization<0.65));
+            let home_threatened=!enemies.is_empty()&&ground(&g)&&danger>friendly*0.8&&self.cities.iter().any(|city|city.country==g.country&&city.controller()==g.country&&enemies.iter().any(|enemy|self.groups.iter().any(|other|other.country==*enemy&&ground(other)&&other.ready_hour<=hour&&other.status!="destroyed"&&(distance(other.position,city.position)<180.||(other.destination_region==Some(city.region_id)&&distance(other.position,city.position)<400.)))));
+            let previous_valid=g.ai_plan.as_ref().is_some_and(|p|hour<p.review_hour&&(p.campaign.is_some()||enemies.is_empty())&&p.campaign.is_none_or(|id|self.campaigns.iter().any(|c|c.id==id&&c.active))&&p.city.is_none_or(|id|self.cities.iter().any(|c|c.id==id&&(p.mission!="advance"||self.fighting(&g.country,c.controller()))))&&(!emergency||p.mission=="recover")&&(!home_threatened||!["advance","regroup"].contains(&p.mission.as_str())));
+            if previous_valid{self.apply_ai_plan(i,hour);continue;}
+            if let Some(old)=assigned_city.get(&g.id){
+                if let Some(v)=commitments.get_mut(&(g.country.clone(),*old)){*v=(*v-self.battle_power(&g,n,e)).max(0.);}
+            }
+            let home=if enemies.is_empty()&&!battered{self.planned_garrison(g.id,n).or_else(||self.safe_base(&g,&enemies,n,e,hour))}else{self.safe_base(&g,&enemies,n,e,hour)};
+            let mut plan=home.map(|(p,r)|Plan{mission:if battered{"recover"}else{"garrison"}.into(),reason:if battered{"Repli vers une base pour réorganiser une unité affaiblie."}else{"Protection de la base et réserve disponible."}.into(),campaign:None,city:None,position:p,region:Some(r),decided_hour:hour,review_hour:hour+24});
+            if !enemies.is_empty()&&!emergency{
+                if ground(&g){
+                    let max_pop=self.cities.iter().filter(|v|v.country==g.country).map(|v|v.population).fold(1_f64,f64::max);
+                    let mut best:Option<(f64,Plan)>=None;
+                    let mut best_offense:Option<(f64,Plan)>=None;
+                    let mut best_primary:Option<(f64,Plan)>=None;
+                    let mut best_secondary:Option<(f64,Plan)>=None;
+                    let mut best_primary_offense:Option<(f64,Plan)>=None;
+                    for c in self.campaigns.iter().filter(|c|c.active&&(c.a==g.country||c.b==g.country)){
+                        let enemy=if c.a==g.country{&c.b}else{&c.a};
+                        let enemy_land:Vec<_>=self.groups.iter().filter(|v|v.country==*enemy&&v.ready_hour<=hour&&v.status!="destroyed"&&ground(v)).collect();
+                        // Keep every threatened friendly city, but bound expensive offensive scoring.
+                        let mut objectives:Vec<_>=self.cities.iter().filter(|v|v.controller()==enemy&&v.country!=g.country).collect();
+                        // Advance through nearby objectives before targeting cities deep behind the front.
+                        let nearest=objectives.iter().map(|city|distance(g.position,city.position)).fold(f64::INFINITY,f64::min);
+                        objectives.retain(|city|distance(g.position,city.position)<=nearest+50.);
+                        objectives.sort_by(|a,b|{
+                            let priority=|city:&crate::operations::City|distance(g.position,city.position)/35.-(city.population/max_pop).sqrt().clamp(0.,2.)*25.;
+                            priority(a).total_cmp(&priority(b))
+                        });objectives.truncate(32);
+                        objectives.extend(self.cities.iter().filter(|v|v.country==g.country&&(v.controller()==enemy||enemy_land.iter().any(|other|distance(other.position,v.position)<180.||(other.destination_region==Some(v.region_id)&&distance(other.position,v.position)<400.)))));
+                        for city in objectives{
+                            let defense=city.country==g.country;
+                            let approaching=enemy_land.iter().any(|other|distance(other.position,city.position)<180.||(other.destination_region==Some(city.region_id)&&distance(other.position,city.position)<400.));
+                            let liberated=defense&&city.controller()==enemy;
+                            if defense&&!approaching&&!liberated{continue;}
+                            if !defense&&city.controller()!=enemy{continue;}
+                            let enemy_power=if defense{enemy_land.iter().filter(|other|distance(other.position,city.position)<180.||(other.destination_region==Some(city.region_id)&&distance(other.position,city.position)<400.)).map(|other|self.battle_power(other,n,e)).sum::<f64>()}else{self.local_power(enemy,city.position,60.,n,e,hour,true)};
+                            let assigned=*commitments.get(&(g.country.clone(),city.id)).unwrap_or(&0.);
+                            let here=(self.local_power(&g.country,city.position,120.,n,e,hour,true)-if distance(g.position,city.position)<120.{self.battle_power(&g,n,e)}else{0.}).max(0.);
+                            let power=self.battle_power(&g,n,e);
+                            if defense&&!liberated&&assigned>=enemy_power.max(power)*2.{continue;}
+                            let near_reinforcements=self.groups.iter().filter(|v|v.id!=g.id&&v.country==g.country&&ground(v)&&v.status!="destroyed"&&v.ready_hour<=hour&&v.ai_plan.as_ref().is_some_and(|p|p.city==Some(city.id))&&(distance(v.position,city.position)<350.||distance(v.position,g.position)<150.)).map(|v|self.battle_power(v,n,e)).sum::<f64>();
+                            let ratio=(power+near_reinforcements.max(here))/enemy_power.max(100.);
+                            let importance=(city.population/max_pop).sqrt().clamp(0.,2.);
+                            let travel=distance(g.position,city.position);
+                            let base=self.bases.iter().any(|b|b.country==*enemy&&b.health>0.&&distance(b.position,city.position)<80.);
+                            let support=self.groups.iter().filter(|v|v.country!=g.country&&v.ready_hour<=hour&&v.status!="destroyed"&&ground(v)&&self.fighting(&v.country,enemy)&&self.allied(&g.country,&v.country,n,e)&&distance(v.position,city.position)<150.).map(|v|self.battle_power(v,n,e)).sum::<f64>();
+                            let ratio=ratio+support/enemy_power.max(100.);
+                            let overload=assigned/(enemy_power.max(power)*1.3);
+                            let siege=self.battles.iter().find(|b|b.city==city.id&&b.status=="active"&&b.attacker==g.country).map(|b|b.siege_hours).unwrap_or(0.);
+                            let concentration=if !defense&&ratio<1.3{(assigned/enemy_power.max(100.)).min(1.)*55.}else{0.};
+                            let defense_priority=if liberated{110.}else if ratio<1.5{100.}else{35.};
+                            let value=(if defense{defense_priority}else{65.})+importance*25.+concentration+if liberated{35.}else{0.}+if base{10.}else{0.}+siege.min(24.)+if travel<30.&&self.battles.iter().any(|b|b.city==city.id&&b.attacker==g.country&&b.status=="active"){80.}else{0.}-travel/10.-overload*35.-(1.15-ratio).max(0.)*80.;
+                            let rally=!defense&&enemy_power>100.&&ratio<1.15;
+                            let (position,region,mission,reason)=if rally{
+                                // Gather near the chosen objective, not at a remote base forever.
+                                let point=self.groups.iter().filter(|other|other.id!=g.id&&other.country==g.country&&other.ready_hour<=hour&&other.status!="destroyed").filter_map(|other|other.ai_plan.as_ref().filter(|p|p.city==Some(city.id)&&p.mission=="regroup").map(|p|(other.id,p.position))).min_by_key(|(id,_)|*id).map(|(_,position)|position).unwrap_or_else(||point_between(city.position,g.position,(60./travel.max(1.)).min(1.)));let region=Some(city.region_id);
+                                (point,region,"regroup",format!("Regroupement avant {} : défense estimée trop forte pour une attaque isolée ({ratio:.1}×).",city.name))
+                            }else{(city.position,Some(city.region_id),if defense{"defend"}else{"advance"},format!("{} {} : priorité urbaine, menace et renforts évalués ; rapport de forces local {ratio:.1}×.",if defense{"Défendre / libérer"}else{"Prendre"},city.name))};
+                            let candidate=Plan{mission:mission.into(),reason,campaign:Some(c.id),city:Some(city.id),position,region,decided_hour:hour,review_hour:hour+6};
+                            if Some(c.id)==primary_id{
+                                if best_primary.as_ref().is_none_or(|(score,_)|value>*score){best_primary=Some((value,candidate.clone()));}
+                                if !defense&&ratio>=1.5&&travel<=400.&&best_primary_offense.as_ref().is_none_or(|(score,_)|value>*score){best_primary_offense=Some((value,candidate.clone()));}
+                            }else if best_secondary.as_ref().is_none_or(|(score,_)|value>*score){best_secondary=Some((value,candidate.clone()));}
+                            if !defense&&ratio>=1.5&&travel<=400.&&best_offense.as_ref().is_none_or(|(score,_)|value>*score){best_offense=Some((value,candidate.clone()));}
+                            if best.as_ref().is_none_or(|(score,_)|value>*score){best=Some((value,candidate));}
+                        }
+                    }
+                    // Keep some player formations advancing while others recover occupied territory.
+                    // Do not interrupt a liberation already underway or override manual orders.
+                    let liberating=g.ai_plan.as_ref().and_then(|p|p.city).is_some_and(|id|self.battles.iter().any(|b|b.city==id&&b.attacker==g.country&&b.status=="active"&&distance(g.position,b.position)<30.));
+                    let attack_detachment=g.country==e.profile.code&&g.id%3==0&&!liberating;
+                    let chosen=if g.country==e.profile.code&&!liberating&&primary_id.is_some(){
+                        if priority_groups.contains(&g.id){if attack_detachment{best_primary_offense.or(best_primary).or(best)}else{best_primary.or(best)}}
+                        else{best_secondary.or(best)}
+                    }else if attack_detachment{best_offense.or(best)}else{best};
+                    if let Some((_,p))=chosen{if let Some(city)=p.city{*commitments.entry((g.country.clone(),city)).or_default()+=self.battle_power(&g,n,e);}plan=Some(p);}
+                    else if let Some(c)=self.campaigns.iter().find(|c|c.active&&(c.a==g.country||c.b==g.country)){
+                        let enemy=if c.a==g.country{&c.b}else{&c.a};
+                        if let Some((p,r))=self.region_weights.iter().filter(|r|!self.cities.iter().any(|v|v.region_id==r.region_id)&&n.controls.iter().find(|v|v.region_id==r.region_id).map(|v|v.owner.as_str()).unwrap_or(&r.country)==enemy).filter_map(|r|r.position.map(|p|(p,r.region_id))).min_by(|a,b|distance(g.position,a.0).total_cmp(&distance(g.position,b.0))){plan=Some(Plan{mission:"advance".into(),reason:"Sécuriser un secteur rural sans ville suivie.".into(),campaign:Some(c.id),city:None,position:p,region:Some(r),decided_hour:hour,review_hour:hour+6});}
+                    }
+                }else if g.branch!="navy"{
+                    let lead=self.groups.iter().filter(|v|v.country==g.country&&v.automatic&&v.ready_hour<=hour&&v.status!="destroyed"&&ground(v)).filter_map(|v|v.ai_plan.as_ref().filter(|p|p.campaign.is_some()&&["advance","defend"].contains(&p.mission.as_str())).map(|p|(v,p))).min_by(|a,b|distance(g.position,a.1.position).total_cmp(&distance(g.position,b.1.position)));
+                    if let Some((_,p))=lead{
+                        let target=p.position;let origin=home.map(|h|h.0).unwrap_or(g.position);let d=distance(target,origin);
+                        let position=point_between(target,origin,((if g.branch=="anti_missile"{60.}else{160.})/d.max(1.)).min(1.));
+                        plan=Some(Plan{mission:if g.branch=="anti_missile"{"air_defense"}else{"support"}.into(),reason:if g.branch=="anti_missile"{"Couvrir les troupes et les villes sur le front."}else{"Appui à distance du front, en conservant une position de repli."}.into(),campaign:p.campaign,city:p.city,position,region:p.region,decided_hour:hour,review_hour:hour+6});
+                    }
+                }
+            }
+            if let Some(p)=plan{self.groups[i].ai_plan=Some(p);self.apply_ai_plan(i,hour);}
+        }
+        for c in &mut self.campaigns{c.front_regions.clear();for g in &self.groups{if let Some(p)=&g.ai_plan{if g.automatic&&p.campaign==Some(c.id)&&g.status!="destroyed"{if let Some(region)=p.region{if !c.front_regions.contains(&region){c.front_regions.push(region);}}}}}for g in self.groups.iter().filter(|g|!g.automatic&&(g.country==c.a||g.country==c.b)&&g.status!="destroyed"){if let Some(region)=g.destination_region{if !c.front_regions.contains(&region){c.front_regions.push(region);}}}}
+    }
+    fn apply_ai_plan(&mut self,index:usize,hour:u64){
+        let g=&mut self.groups[index];let Some(p)=g.ai_plan.as_ref()else{return;};
+        if distance(g.position,p.position)>1.{g.destination=Some(p.position);g.destination_region=p.region;g.stationed_since=None;if g.status!="awaiting_fuel"{g.status="moving".into();}}
+        else{g.destination=None;g.destination_region=p.region;g.stationed_since.get_or_insert(hour);g.status=match p.mission.as_str(){"recover"=>"recovering","regroup"=>"regrouping","defend"=>"defending","advance"=>"attacking",_=>"ready"}.into();}
+    }
+    pub(crate) fn recover_organization(&mut self,n:&Nation,e:&Economy,hour:u64){
+        let mut threats=HashMap::<String,Vec<Point>>::new();
+        for c in self.campaigns.iter().filter(|c|c.active){
+            for (country,enemy) in [(&c.a,&c.b),(&c.b,&c.a)]{threats.entry(country.clone()).or_default().extend(self.groups.iter().filter(|g|g.country==*enemy&&g.status!="destroyed"&&g.ready_hour<=hour&&ground(g)).map(|g|g.position));}
+        }
+        let mut bases=HashMap::<String,Vec<Point>>::new();
+        for b in self.bases.iter().filter(|b|b.health>0.&&b.ready_hour<=hour&&n.controls.iter().find(|v|v.region_id==b.region_id).is_none_or(|v|v.owner==b.country)){bases.entry(b.country.clone()).or_default().push(b.position);}
+        for g in &mut self.groups{if g.status=="destroyed"||g.ready_hour>hour{continue;}
+            let threatened=threats.get(&g.country).is_some_and(|points|points.iter().any(|p|distance(*p,g.position)<120.));
+            let safe_base=bases.get(&g.country).is_some_and(|points|points.iter().any(|p|distance(*p,g.position)<60.));
+            let supply=if g.country==e.profile.code{n.military.policy.readiness/100.}else{n.world.governments.iter().find(|v|v.code==g.country).map(|v|v.readiness/1.3).unwrap_or(0.7)}.clamp(0.2,1.2);
+            let delta=if safe_base&&g.destination.is_none()&&g.status=="recovering"{if threatened{0.001*supply}else{0.003*supply}}else if threatened{-0.0004}else if safe_base&&g.destination.is_none(){0.003*supply}else if g.destination.is_some(){-0.00015}else{0.0007*supply};
+            g.organization=(g.organization+delta).clamp(0.,1.);
+        }
+    }
+    pub(crate) fn ai_strikes(&mut self,n:&mut Nation,e:&mut Economy,actor:&str,hour:u64){
+        if hour%12!=0||self.bankrupt(actor){return;}
+        let Some(index)=self.command_state(actor)else{return;};if self.ai_countries[index].last_strike.is_some_and(|h|hour.saturating_sub(h)<12){return;}
+        let stock=self.arsenals.iter().find(|a|a.country==actor).map(|a|a.missiles).unwrap_or(0);if stock<1{return;}
+        let enemies:std::collections::HashSet<String>=self.campaigns.iter().filter(|c|c.active&&(c.a==actor||c.b==actor)).map(|c|if c.a==actor{c.b.clone()}else{c.a.clone()}).collect();
+        if enemies.is_empty(){return;}
+        let shooters:Vec<_>=self.groups.iter().filter(|g|g.country==actor&&g.automatic&&["missile","air","navy"].contains(&g.branch.as_str())&&g.ready_hour<=hour&&g.cooldown<=hour&&g.status!="destroyed"&&g.equipment>=1.&&g.organization>0.25).cloned().collect();
+        let mut launched=0;
+        for g in shooters{
+            let range=(match g.branch.as_str(){"missile"=>3500.,"air"=>1800.,_=>900.})*if actor==e.profile.code&&n.development.has("advanced_propulsion"){1.2}else{1.};
+            let pending=|kind:&str,id:u64|self.missions.iter().any(|m|m.status=="pending"&&m.actor==actor&&m.target_kind==kind&&m.target_id==id);
+            let cover=|target:&str,point:Point|self.groups.iter().filter(|v|v.country==target&&v.branch=="anti_missile"&&v.status!="destroyed"&&v.ready_hour<=hour&&distance(v.position,point)<if target==e.profile.code&&n.development.has("integrated_air_defense"){350.}else{250.}).map(|v|v.equipment).sum::<f64>();
+            let mut victims:Vec<(f64,&str,u64,f64,String)>=vec![];
+            for v in self.groups.iter().filter(|v|enemies.contains(&v.country)&&v.personnel>100.&&v.status!="destroyed"&&v.ready_hour<=hour&&distance(v.position,g.position)<=range){
+                if pending("group",v.id){continue;}
+                victims.push((distance(g.position,v.position),"group",v.id,cover(&v.country,v.position),v.country.clone()));
+            }
+            for b in self.bases.iter().filter(|b|enemies.contains(&b.country)&&b.health>0.&&distance(b.position,g.position)<=range&&n.controls.iter().find(|v|v.region_id==b.region_id).is_none_or(|v|v.owner==b.country)){
+                if pending("base",b.id){continue;}
+                victims.push((distance(g.position,b.position),"base",b.id,cover(&b.country,b.position),b.country.clone()));
+            }
+            victims.sort_by(|a,b|a.0.total_cmp(&b.0).then(a.2.cmp(&b.2)));
+            let Some((_,kind,id,defense,target))=victims.first().cloned()else{continue;};
+            let available=self.arsenals.iter().find(|a|a.country==actor).map(|a|a.missiles).unwrap_or(0);
+            let emergency=self.groups.iter().any(|v|v.country==target&&ground(v)&&self.cities.iter().any(|c|c.country==actor&&distance(c.position,v.position)<90.));
+            let reserve=if emergency{0}else{(stock/5).max(1)};
+            let quantity=(2+(defense*0.25).ceil() as u32).min(8).min(available.saturating_sub(reserve));
+            if quantity>0&&self.order_strike(n,e,actor,g.id,kind,id,quantity,hour).is_ok(){launched+=1;self.ai_countries[index].last_strike=Some(hour);if launched>=2{break;}}
+        }
+    }
+}

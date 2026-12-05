@@ -1,0 +1,38 @@
+{
+  "source": "Natural Earth",
+  "release": "v5.1.2",
+  "license": "Public domain",
+  "preparedAt": "2026-10-09T19:11:22.446Z",
+  "datasets": {
+    "countries": {
+      "count": 257,
+      "bytes": 1398666,
+      "upstream": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_admin_0_countries.geojson"
+    },
+    "regions": {
+      "count": 4513,
+      "bytes": 4912165,
+      "upstream": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_admin_1_states_provinces.geojson"
+    },
+    "cities": {
+      "count": 16612,
+      "bytes": 6360092,
+      "upstream": "https://download.geonames.org/export/dump/cities500.zip",
+      "source": "GeoNames cities500",
+      "license": "CC BY 4.0",
+      "importedAt": "2026-10-09T20:09:41.342Z",
+      "perRegionLimit": 5,
+      "regionsWithFive": 2754,
+      "regionsWithFewer": 1443,
+      "regionsWithoutCities": 316,
+      "candidateCities": 259506,
+      "geographicallyMatched": 240865,
+      "frenchSource": {
+        "source": "API Découpage administratif",
+        "url": "https://geo.api.gouv.fr/communes?fields=nom,population,centre,codeRegion,code,type&format=geojson",
+        "license": "Licence Ouverte 2.0",
+        "regions": 18
+      }
+    }
+  }
+}

@@ -1,0 +1,9 @@
+export type ArmsCall={id:number;campaign:number;requester:string;ally:string;enemy:string;defensive:boolean;requested_hour:number;response_hour:number;status:string;reason:string;support_campaign:number|null};
+export type Alliances={next_id:number;calls:ArmsCall[]};
+export type AllianceDecision={kind:'call';ally:string;campaign:number}|{kind:'reply';id:number;accept:boolean}|{kind:'leave';ally:string};
+export type Revolt={id:number;region_id:number;name:string;position:[number,number];started_hour:number;intensity:number;participants:number;status:string;response:string;resolve_hour:number|null;group:number|null;civilians:number;soldiers:number};
+export type Constitution={target:string;route:string;submitted_hour:number;vote_hour:number;status:string;support:number;yes:number;threshold:number};
+export type Counterpowers={regime:string;royal_name:string;country_name:string;legitimacy:number;constitution:Constitution|null;revolts:Revolt[];next_id:number;last_revolt_hour:number|null;last_transition_hour:number|null;last_royal_decision:number|null};
+export type CounterpowerDecision={kind:'coup';country_name:string}|{kind:'rename_country';country_name:string}|{kind:'royal_decision';measure:string}|{kind:'constitution';target:string;route:string;royal_name:string}|{kind:'cancel_constitution'}|{kind:'revolt';id:number;response:string;group:number|null};
+export const regimeLabels:Record<string,string>={republic:'République',constitutional_monarchy:'Monarchie constitutionnelle',absolute_monarchy:'Monarchie absolue',empire:'Empire'};
+export const callLabels:Record<string,string>={pending:'Réponse dans 24 h',awaiting_player:'Votre réponse est attendue',accepted:'Allié engagé',refused:'Refusé',cancelled:'Annulé',expired:'Délai dépassé',ended:'Intervention terminée'};

@@ -1,0 +1,12 @@
+node_modules/
+dist/
+target/
+.cache/
+test-results/
+playwright-report/
+*.tsbuildinfo
+.game/
+artifacts/
+.env
+.env.*
+!.env.example

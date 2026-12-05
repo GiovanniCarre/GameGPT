@@ -1,0 +1,4 @@
+import type {EconomicPolicy} from './economy';
+import type {SocialPolicy} from './society';
+export type PoliticalDecision={kind:'force_budget';policy:EconomicPolicy;expected_version:number;method:'decree'|'49_3'}|{kind:'force_social';policy:SocialPolicy;method:'decree'|'49_3'}|{kind:'force';scope:'budget'|'social';method:'decree'|'49_3'}|{kind:'propaganda';intensity:number;days:number}|{kind:'stop_propaganda'}|{kind:'eliminate_opponent';party:string};
+export type PoliticalState={procedure:{scope:string;source_id:number;motion_id:number;deadline:number;status:string}|null;campaign:{start_hour:number;end_hour:number;intensity:number;annual_cost:number;exposed:boolean}|null;investigations:{party:string;victim:string;discovery_hour:number;status:string}[];last_force:number|null;last_propaganda:number|null};

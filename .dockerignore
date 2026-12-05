@@ -1,0 +1,10 @@
+node_modules
+dist
+target
+.cache
+.git
+test-results
+playwright-report
+.game
+artifacts
+engine/target

@@ -1,0 +1,21 @@
+services:
+  atlas:
+    build: .
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      - engine
+    restart: unless-stopped
+    mem_limit: 192m
+    cpus: 1.0
+  engine:
+    build:
+      context: .
+      dockerfile: engine/Dockerfile
+    volumes:
+      - game-data:/app/save
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 1.0
+volumes:
+  game-data:

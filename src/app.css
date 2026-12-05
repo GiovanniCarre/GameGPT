@@ -1,0 +1,45 @@
+/* Palette de l’interface : un fond clair, deux couleurs principales et un accent. */
+:root {
+  --palette-background: #f3f5f5;
+  --palette-primary: #172b3e;
+  --palette-secondary: #344e61;
+  --color-background: var(--palette-background);
+  --color-primary: var(--palette-primary);
+  --color-primary-secondary: var(--palette-secondary);
+  --color-accent: #c49a46;
+
+  /* Nuances dérivées pour les surfaces, les textes et les états interactifs. */
+  --color-surface: #fff;
+  --color-surface-muted: color-mix(in srgb, var(--color-background) 85%, var(--color-primary) 15%);
+  --color-text-muted: color-mix(in srgb, var(--color-primary-secondary) 70%, var(--color-surface) 30%);
+  --color-border: color-mix(in srgb, var(--color-primary-secondary) 30%, var(--color-surface) 70%);
+  --color-primary-dark: color-mix(in srgb, var(--color-primary) 70%, #000 30%);
+  --color-accent-light: color-mix(in srgb, var(--color-accent) 70%, var(--color-surface) 30%);
+  --color-accent-dark: color-mix(in srgb, var(--color-accent) 75%, var(--color-primary) 25%);
+  --color-accent-pale: color-mix(in srgb, var(--color-accent) 30%, var(--color-surface) 70%);
+}
+
+/* Navigation et menus : surfaces claires sur la carte. */
+.map-dock, .dock-submenu {
+  background: var(--color-background);
+  border-color: var(--color-border);
+  color: var(--color-primary);
+}
+.dock-main, .dock-submenu button { color: var(--color-primary); }
+.dock-main:hover, .dock-main.active, .dock-item.expanded .dock-main,
+.dock-submenu button:hover { background: var(--color-surface-muted); color: var(--color-primary); }
+.dock-submenu > small, .dock-submenu button > span:last-child { color: var(--color-primary-secondary); }
+.dock-submenu { border-bottom-color: var(--color-accent); }
+
+/* Le tableau de défense utilise les mêmes surfaces que les autres menus. */
+.army-management-modal {
+  --color-primary: color-mix(in srgb, var(--palette-background) 85%, var(--palette-primary) 15%);
+  --color-primary-dark: var(--palette-background);
+  --color-primary-secondary: color-mix(in srgb, var(--palette-secondary) 30%, #fff 70%);
+  --color-background: var(--palette-primary);
+  --color-surface-muted: var(--palette-primary);
+  --color-surface: var(--palette-primary);
+  --color-border: var(--palette-secondary);
+  --color-text-muted: color-mix(in srgb, var(--palette-secondary) 70%, #fff 30%);
+}
+.army-dashboard select { color-scheme: light; }
