@@ -25,6 +25,28 @@ impl Operations {
         }
     }
 
+    /// Repair cities assigned to a third party while it was fighting the occupier,
+    /// but was not at war with the city's legal owner. Annexed cities are unchanged.
+    pub(crate) fn reconcile_neutral_liberations(&mut self,n:&mut Nation){
+        let active:Vec<(String,String)>=self.campaigns.iter().filter(|c|c.active).map(|c|(c.a.clone(),c.b.clone())).collect();
+        let mut restored=HashSet::<u32>::new();
+        for city in &mut self.cities{
+            let Some(controller)=city.controlled_by.as_ref()else{continue;};
+            let involved=active.iter().any(|(a,b)|a==controller||b==controller);
+            let hostile=active.iter().any(|(a,b)|(a==controller&&b==&city.country)||(b==controller&&a==&city.country));
+            if controller!=&city.country&&involved&&!hostile{
+                restored.insert(city.region_id);city.controlled_by=None;city.occupied_since=None;
+            }
+        }
+        for region in restored{
+            let Some(control)=n.controls.iter_mut().find(|c|c.region_id==region&&c.occupied)else{continue;};
+            if self.cities.iter().filter(|city|city.region_id==region).all(|city|city.controller()==control.original){
+                control.owner=control.original.clone();control.occupied=false;
+                for campaign in &mut self.campaigns{campaign.occupied.retain(|id|*id!=region);}
+            }
+        }
+    }
+
     pub(crate) fn secure_province(&mut self,n:&mut Nation,campaign:u64,region:u32,actor:&str,original:&str){
         let legal=n.controls.iter().find(|v|v.region_id==region).map(|v|if v.occupied{v.original.clone()}else{v.owner.clone()}).unwrap_or_else(||original.into());
         let occupied=legal!=actor;

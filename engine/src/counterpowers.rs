@@ -9,8 +9,8 @@ pub struct Constitution {pub target:String,pub route:String,#[serde(default)]pub
 pub struct Revolt {pub id:u64,pub region_id:u32,pub name:String,pub position:[f64;2],pub started_hour:u64,pub intensity:f64,pub participants:f64,pub status:String,pub response:String,pub resolve_hour:Option<u64>,pub group:Option<u64>,pub civilians:f64,pub soldiers:f64}
 #[derive(Clone,Serialize,Deserialize)]
 #[serde(default)]
-pub struct Counterpowers {pub regime:String,pub royal_name:String,pub country_name:String,pub legitimacy:f64,pub constitution:Option<Constitution>,pub revolts:Vec<Revolt>,pub next_id:u64,pub last_revolt_hour:Option<u64>,pub last_transition_hour:Option<u64>,pub last_royal_decision:Option<u64>,#[serde(skip)]pub regions:Vec<RegionLocation>}
-impl Default for Counterpowers{fn default()->Self{Self{regime:"republic".into(),royal_name:"".into(),country_name:"".into(),legitimacy:65.,constitution:None,revolts:vec![],next_id:1,last_revolt_hour:None,last_transition_hour:None,last_royal_decision:None,regions:vec![]}}}
+pub struct Counterpowers {pub regime:String,pub royal_name:String,pub country_name:String,pub legitimacy:f64,pub constitution:Option<Constitution>,pub revolts:Vec<Revolt>,pub next_id:u64,pub last_revolt_hour:Option<u64>,pub last_transition_hour:Option<u64>,pub empire_started_hour:Option<u64>,pub last_royal_decision:Option<u64>,#[serde(skip)]pub regions:Vec<RegionLocation>}
+impl Default for Counterpowers{fn default()->Self{Self{regime:"republic".into(),royal_name:"".into(),country_name:"".into(),legitimacy:65.,constitution:None,revolts:vec![],next_id:1,last_revolt_hour:None,last_transition_hour:None,empire_started_hour:None,last_royal_decision:None,regions:vec![]}}}
 #[derive(Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
 pub enum Decision {Coup{country_name:String},RenameCountry{country_name:String},RoyalDecision{measure:String},Constitution{target:String,route:String,royal_name:String},CancelConstitution,Revolt{id:u64,response:String,group:Option<u64>}}
@@ -23,7 +23,7 @@ impl Counterpowers {
             if n.institutions.ended(){return Err("Le mandat est déjà terminé.");}
             if n.operations.groups.iter().filter(|g|g.country==e.profile.code&&g.status!="destroyed"&&g.ready_hour<=hour).map(|g|g.personnel).sum::<f64>()<1000.||n.military.policy.readiness<50.{return Err("Le coup d’État requiert 1 000 militaires disponibles et une préparation d’au moins 50 %.");}
             if self.constitution.as_ref().is_some_and(|c|c.status=="pending"){return Err("Une transition constitutionnelle est déjà en cours.");}
-            self.regime="empire".into();self.country_name=name.into();self.last_transition_hour=Some(hour);
+            self.regime="empire".into();self.country_name=name.into();self.last_transition_hour=Some(hour);self.empire_started_hour=Some(hour);
             self.legitimacy=(self.legitimacy-20.).max(0.);n.popularity=(n.popularity-15.).max(0.);n.stability=(n.stability-20.).max(0.);
             n.institutions.integrity=(n.institutions.integrity-35.).max(0.);n.institutions.liberties=(n.institutions.liberties-25.).max(0.);n.institutions.government="active".into();
             for motion in &mut n.institutions.motions{if motion.status=="pending"{motion.status="cancelled".into();}}

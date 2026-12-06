@@ -68,11 +68,14 @@ impl Operations {
             if attackers<100.{let b=&mut self.battles[i];b.status="withdrawn".into();b.ended_hour=Some(hour);continue;}
             if defenders>=100.{let available=if battle.defender==e.profile.code{n.demography.population-self.personnel(&battle.defender)-n.military.reserves-1.}else{n.relations.iter().find(|r|r.code==battle.defender).map(|r|r.population-self.personnel(&r.code)-1.).unwrap_or(0.)};let dead=if let Some(city)=self.cities.iter_mut().find(|v|v.id==battle.city){let intensity=((attackers+defenders)/20_000.).sqrt().clamp(0.5,3.);let dead=(city.population*0.012*intensity/24.).min(available.max(0.)).min(city.population);city.population-=dead;city.damage=(city.damage+0.6*intensity/24.).min(100.);dead}else{0.};self.casualties(n,e,&battle.defender,dead,true);self.battles[i].civilians+=dead;if let Some(c)=self.campaigns.iter_mut().find(|c|c.id==battle.campaign){c.civilians+=dead;if c.a==battle.defender{c.war_data.civilians_a+=dead;}else{c.war_data.civilians_b+=dead;}}}
             if self.battles[i].siege_hours>=24.{
-                let Some(city)=self.cities.iter_mut().find(|v|v.id==battle.city)else{continue;};
-                let region=city.region_id;let original=city.country.clone();let liberated=original==battle.attacker;
+                let Some(original)=self.cities.iter().find(|v|v.id==battle.city).map(|city|city.country.clone())else{continue;};
+                // Recapturing a third party's city liberates it unless its owner is also an enemy.
+                let liberated=original==battle.attacker||!self.fighting(&battle.attacker,&original);
+                let city=self.cities.iter_mut().find(|v|v.id==battle.city).unwrap();let region=city.region_id;
                 city.controlled_by=if liberated{None}else{Some(battle.attacker.clone())};city.occupied_since=if liberated{None}else{Some(hour)};
-                let secured=self.cities.iter().filter(|v|v.region_id==region).all(|v|v.controller()==battle.attacker);
-                if secured{self.secure_province(n,battle.campaign,region,&battle.attacker,&original);}
+                let controller=if liberated{original.as_str()}else{battle.attacker.as_str()};
+                let secured=self.cities.iter().filter(|v|v.region_id==region).all(|v|v.controller()==controller);
+                if secured{self.secure_province(n,battle.campaign,region,controller,&original);}
                 let b=&mut self.battles[i];b.status="captured".into();b.ended_hour=Some(hour);
                 self.report(hour,Some(battle.campaign),&battle.attacker,format!("{} {} par {} après {} heures d’assaut. {} Les commandants poursuivent vers les prochaines villes.",battle.name,if liberated{"libérée"}else{"occupée"},battle.attacker,hour.saturating_sub(battle.started_hour),if secured{"Toutes les villes suivies de la province sont sécurisées."}else{"La province reste disputée : d’autres villes doivent être prises."}));
             }

@@ -6,7 +6,7 @@ pub struct MaterialLoss{pub branch:String,pub quantity:f64}
 pub struct ArmySnapshot{pub hour:u64,pub personnel:f64,pub equipment:Vec<MaterialLoss>,pub missiles:u32,pub interceptors:u32,pub bases:usize}
 #[derive(Clone,Default,Serialize,Deserialize)]
 #[serde(default)]
-pub struct WarData{pub baseline_a:Option<ArmySnapshot>,pub baseline_b:Option<ArmySnapshot>,pub final_a:Option<ArmySnapshot>,pub final_b:Option<ArmySnapshot>,pub final_cities_a:usize,pub final_cities_b:usize,pub equipment_lost_a:Vec<MaterialLoss>,pub equipment_lost_b:Vec<MaterialLoss>,pub civilian_accounting_version:u32,pub civilians_a:f64,pub civilians_b:f64,pub missiles_fired_a:u64,pub missiles_fired_b:u64,pub interceptors_used_a:u64,pub interceptors_used_b:u64}
+pub struct WarData{pub baseline_a:Option<ArmySnapshot>,pub baseline_b:Option<ArmySnapshot>,pub ground_baseline_a:Option<f64>,pub ground_baseline_b:Option<f64>,pub surrender_rules_version:u32,pub final_a:Option<ArmySnapshot>,pub final_b:Option<ArmySnapshot>,pub final_cities_a:usize,pub final_cities_b:usize,pub equipment_lost_a:Vec<MaterialLoss>,pub equipment_lost_b:Vec<MaterialLoss>,pub civilian_accounting_version:u32,pub civilians_a:f64,pub civilians_b:f64,pub missiles_fired_a:u64,pub missiles_fired_b:u64,pub interceptors_used_a:u64,pub interceptors_used_b:u64}
 #[derive(Clone,Serialize,Deserialize)]
 pub struct WarBriefing{pub campaign:u64,pub a:String,pub b:String,pub from_hour:u64,pub to_hour:u64,pub period_losses_a:f64,pub period_losses_b:f64,pub period_civilians:f64,pub losses_a:f64,pub losses_b:f64,pub civilians:f64,pub score:f64,pub occupied:usize,pub cities_a:usize,pub cities_b:usize,pub battles:usize,pub current_a:ArmySnapshot,pub current_b:ArmySnapshot,pub war_data:WarData,pub suspended:bool}
 #[derive(Clone,Serialize,Deserialize)]
@@ -43,6 +43,23 @@ impl Operations{
             if self.campaigns[i].active{
             if self.campaigns[i].war_data.baseline_a.is_none(){let snapshot=self.army_snapshot(&self.campaigns[i].a,hour);self.campaigns[i].war_data.baseline_a=Some(snapshot);}
             if self.campaigns[i].war_data.baseline_b.is_none(){let snapshot=self.army_snapshot(&self.campaigns[i].b,hour);self.campaigns[i].war_data.baseline_b=Some(snapshot);}
+            if self.campaigns[i].war_data.surrender_rules_version==0{
+                let c=self.campaigns[i].clone();
+                let live=|country:&str|self.groups.iter().filter(|g|g.country==country&&g.ready_hour<=hour&&g.status!="destroyed"&&["infantry","armor"].contains(&g.branch.as_str())).map(|g|g.personnel).sum::<f64>();
+                let a=live(&c.a);let b=live(&c.b);
+                // Older saves have total snapshots only; cap the reconstructed ground
+                // baseline by the recorded army size at the start of this campaign.
+                let baseline_a=c.war_data.baseline_a.as_ref().map(|v|v.personnel.min(a+c.losses_a)).unwrap_or(a+c.losses_a);
+                let baseline_b=c.war_data.baseline_b.as_ref().map(|v|v.personnel.min(b+c.losses_b)).unwrap_or(b+c.losses_b);
+                let occupation=|country:&str|self.territorial_impacts.iter().find(|v|v.country==country).map(|v|v.occupation).unwrap_or(0.);
+                let justified=match c.capitulated.as_deref(){
+                    Some(code) if code==c.a=>((baseline_a>0.&&a<baseline_a.max(a+c.losses_a)*0.35)||c.score<=-80.||occupation(&c.a)>=0.95),
+                    Some(code) if code==c.b=>((baseline_b>0.&&b<baseline_b.max(b+c.losses_b)*0.35)||c.score>=85.||occupation(&c.b)>=0.95),
+                    _=>true,
+                };
+                let data=&mut self.campaigns[i].war_data;data.ground_baseline_a=Some(baseline_a);data.ground_baseline_b=Some(baseline_b);data.surrender_rules_version=1;
+                if !justified&&self.campaigns[i].status=="surrender_requested"{self.campaigns[i].capitulated=None;self.campaigns[i].status="active".into();}
+            }
         }}
     }
     pub(crate) fn material_loss(&mut self,campaign:u64,country:&str,branch:&str,quantity:f64){

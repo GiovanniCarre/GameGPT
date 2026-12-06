@@ -392,8 +392,11 @@ impl Nation {
         if let Some(previous)=self.fiscal_pressure_seen {
             if (pressure-previous).abs()>0.0001 {
                 let reaction=support-self.fiscal_support;
-                self.popularity=(self.popularity+reaction*0.75).clamp(0.,100.);
-                self.log(hour,"taxes",format!("La réforme fiscale entre en vigueur : réaction de popularité {:+.1} points. Les recettes et les services publics déterminent son effet durable.",reaction*0.75));
+                // Tax changes produce a visible reaction in both directions;
+                // fiscal_support remains anchored to the same fixed reference.
+                let immediate_reaction=reaction*2.;
+                self.popularity=(self.popularity+immediate_reaction).clamp(0.,100.);
+                self.log(hour,"taxes",format!("La réforme fiscale entre en vigueur : réaction de popularité {:+.1} points. Les recettes et les services publics déterminent son effet durable.",immediate_reaction));
             }
         }
         self.fiscal_pressure_seen=Some(pressure);self.fiscal_support=support;

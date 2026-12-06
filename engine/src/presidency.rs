@@ -51,7 +51,7 @@ fn war_subject(topic:&str,operations:&crate::operations::Operations)->Option<(u6
 }
 fn deadline(topic:&str)->bool {
     if topic.starts_with("enemy-alliance-")||topic.starts_with("tax-reform-"){return true;}
-    ["alliance-call-","regional-revolt-","fortnight-war-","state-decision-","meeting-","imotion-","institution-","election-","bill-","vote-","world-war-","operation-peace-","peace-result-","operation-war-","eu-vote-","military-strike-result-","military-delivery-","power-complete-","factory-ready-","arms-sale-"].iter().any(|prefix|topic.starts_with(prefix))||["political-49-3","social-reform","mandate-ended"].contains(&topic)
+    ["alliance-call-","regional-revolt-","fortnight-war-","state-decision-","meeting-","imotion-","institution-","election-","bill-","vote-","world-war-","operation-peace-","operation-surrender-","peace-result-","operation-war-","eu-vote-","military-strike-result-","military-delivery-","power-complete-","factory-ready-","arms-sale-"].iter().any(|prefix|topic.starts_with(prefix))||["political-49-3","social-reform","mandate-ended"].contains(&topic)
 }
 impl Presidency {
     // An open subject is updated instead of issuing a new visitor every hour.
@@ -75,7 +75,7 @@ impl Presidency {
         // Routine updates are quiet; deadlines and genuinely urgent alerts bypass this cap.
         if !deadline(topic)&&severity!="urgent"&&self.inbox.iter().filter(|m|hour.saturating_sub(m.hour)<168&&m.severity!="urgent"&&!deadline(&m.topic)).count()>=2{return;}
         if self.inbox.len()>=80 {
-            if let Some(index)=self.inbox.iter().position(|m|["read","archived"].contains(&m.status.as_str())){self.inbox.remove(index);}else{return;}
+            if let Some(index)=self.inbox.iter().position(|m|["read","archived"].contains(&m.status.as_str())).or_else(||if topic.starts_with("operation-surrender-"){self.inbox.iter().position(|m|m.severity!="urgent")}else{None}){self.inbox.remove(index);}else{return;}
         }
         if let Some(signal)=self.signals.iter_mut().find(|s|s.topic==topic){signal.hour=hour;signal.last_seen=hour;signal.severity=severity.into();}
         else {self.signals.push(Signal{topic:topic.into(),hour,last_seen:hour,severity:severity.into()});}
@@ -307,11 +307,22 @@ impl Presidency {
         }
         for event in n.world.decisions.iter().rev().filter(|event|event.kind=="war"&&hour.saturating_sub(event.hour)<=24).take(1){
             let topic=format!("world-war-{}",event.id);
-            self.report(hour,&topic,diplomat,if event.kind=="war"{"Un conflit éclate à l’étranger"}else{"Les combats cessent à l’étranger"},event.text.clone(),"Consultez Situation mondiale pour les belligérants, les pertes et les territoires. Un conflit chez un partenaire commercial affecte notre croissance.","watch","Situation internationale".into(),("diplomacy","world"),u64::MAX,&mut notes);
+            let country_name=|code:&str|n.relations.iter().find(|r|r.code==code).map(|r|r.name.as_str()).unwrap_or(code).to_string();
+            let title=event.target.as_deref().map(|target|format!("{} a déclaré la guerre à {}",country_name(&event.actor),country_name(target))).unwrap_or_else(||"Un conflit éclate à l’étranger".into());
+            self.report(hour,&topic,diplomat,&title,event.text.clone(),"Consultez Situation mondiale pour les belligérants, les pertes et les territoires. Un conflit chez un partenaire commercial affecte notre croissance.","watch","Situation internationale".into(),("diplomacy","world"),u64::MAX,&mut notes);
             if event.kind=="peace"{if let Some(treaty)=n.operations.treaties.iter().rev().find(|t|t.status=="accepted"&&t.proposed_hour==event.hour&&event.target.as_ref().is_some_and(|other|(t.a==event.actor&&t.b==*other)||(t.b==event.actor&&t.a==*other))){if let Some(message)=self.inbox.iter_mut().find(|m|m.topic==topic){message.peace_treaty=Some(treaty.clone());message.peace_result=treaty.result.clone();}}}
         }
         if let Some(event)=n.events.iter().rev().find(|event|event.kind=="taxes"&&hour.saturating_sub(event.hour)<=24){
             self.report(hour,&format!("tax-reform-{}",event.id),finance,"Réaction à la réforme fiscale",event.text.clone(),"Consultez les impôts en vigueur et les recettes publiques. La satisfaction évoluera ensuite avec l’emploi, les prix et les services.","info",format!("Popularité {:.1} / 100",n.popularity),("economy","taxes"),u64::MAX,&mut notes);
+        }
+        for campaign in n.operations.campaigns.iter().filter(|c|c.active&&(c.a==e.profile.code||c.b==e.profile.code)&&c.capitulated.is_some()){
+            let surrendered=campaign.capitulated.as_deref().unwrap_or("");
+            let own=surrendered==e.profile.code;
+            let country=if own{e.profile.code.as_str()}else{surrendered};
+            let name=n.relations.iter().find(|r|r.code==country).map(|r|r.name.as_str()).unwrap_or(country);
+            let title=if own{"Nos forces demandent la reddition".to_string()}else{format!("{name} demande la reddition")};
+            let body=if own{"Nos forces ont atteint le seuil de reddition. Les combats continuent jusqu’à la signature d’un accord.".to_string()}else{format!("{name} demande la fin des combats. La guerre continue tant qu’aucun traité n’est signé. Vous pouvez choisir les conditions de paix et les territoires à demander.")};
+            self.report(hour,&format!("operation-surrender-{}",campaign.id),("Nora Belvaux","Ministre de la Défense"),&title,body,"Ouvrez les négociations pour examiner les conditions et les territoires disponibles.","urgent","Décision de paix".into(),("defense","peace"),u64::MAX,&mut notes);
         }
         for treaty in n.operations.treaties.iter().filter(|t|t.status=="awaiting_player"&&(t.a==e.profile.code||t.b==e.profile.code)){
             self.report(hour,&format!("operation-peace-{}",treaty.id),("Nora Belvaux","Ministre de la Défense"),"Une proposition de paix vous attend",format!("{} Conditions : {}, indemnité {:.1} millions {}. Vous pouvez accepter ou négocier d’autres conditions.",treaty.reason,treaty.terms,treaty.amount,e.profile.currency),"Ouvrez Défense → Traités pour répondre.","watch","Votre réponse est attendue".into(),("defense","peace"),u64::MAX,&mut notes);
@@ -387,6 +398,7 @@ impl Presidency {
                 "sovereign-default"=>!e.credit_blocked,
                 topic if topic.starts_with("operation-war-")=>!n.operations.campaigns.iter().any(|c|format!("operation-war-{}",c.id)==topic&&c.active),
                 topic if topic.starts_with("operation-peace-")=>!n.operations.treaties.iter().any(|t|format!("operation-peace-{}",t.id)==topic&&t.status=="awaiting_player"),
+                topic if topic.starts_with("operation-surrender-")=>!n.operations.campaigns.iter().any(|c|format!("operation-surrender-{}",c.id)==topic&&c.active&&c.capitulated.is_some()),
                 "eu-funds"=>!n.europe.funds_suspended,
                 topic if topic.starts_with("eu-vote-")=>!n.europe.proposals.iter().any(|p|format!("eu-vote-{}",p.id)==topic&&p.status=="pending"),
                 "political-49-3"=>n.political.procedure.as_ref().is_none_or(|p|p.status!="pending"),

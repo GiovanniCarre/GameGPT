@@ -114,7 +114,16 @@ impl Institutions{
         let emergency=self.emergency_until.is_some_and(|h|h>hour);
         let oversight=self.oversight_until.is_some_and(|h|h>hour);
         self.integrity=(self.integrity+(if emergency{-dt*180.}else{dt*6.})+(if oversight{dt*18.}else{0.})).clamp(0.,100.);
-        self.liberties+=((if empire{35.}else if emergency{55.}else{100.})-self.liberties)*dt*4.;
+        // An established empire gradually relaxes its normal target from 35 to
+        // 80 over five game years. Emergency restrictions remain effective.
+        let normal_liberties=if empire{
+            let fallback=n.counterpowers.last_transition_hour.unwrap_or(hour);
+            let start=*n.counterpowers.empire_started_hour.get_or_insert(fallback);
+            let progress=(hour.saturating_sub(start) as f64/43_800.).clamp(0.,1.);
+            35.+45.*progress
+        }else{100.};
+        let target=if emergency{normal_liberties.min(55.)}else{normal_liberties};
+        self.liberties+=(target-self.liberties)*dt*4.;
         if empire{return notes;}
         if let Some(index)=self.motions.iter().position(|m|m.status=="pending"&&hour>=m.vote_hour){
             let kind=self.motions[index].kind.clone();let mut yes=0;let mut voters=vec![];
