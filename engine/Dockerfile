@@ -11,6 +11,7 @@ COPY public/data/playable-countries.json /app/data/playable-countries.json
 COPY public/data/economy-profiles.json /app/data/economy-profiles.json
 COPY public/data/regions.geojson /app/data/regions.geojson
 COPY public/data/cities.geojson /app/data/cities.geojson
+COPY public/data/region-aliases.json /app/data/region-aliases.json
 RUN mkdir /app/save && chown gamegpt:gamegpt /app/save
 USER gamegpt
 ENV GAMEGPT_BIND=0.0.0.0:8081
@@ -18,5 +19,6 @@ ENV GAMEGPT_COUNTRIES=/app/data/playable-countries.json GAMEGPT_SAVE=/app/save/s
 ENV GAMEGPT_ECONOMY=/app/data/economy-profiles.json
 ENV GAMEGPT_REGIONS=/app/data/regions.geojson
 ENV GAMEGPT_CITIES=/app/data/cities.geojson
+ENV GAMEGPT_REGION_ALIASES=/app/data/region-aliases.json
 EXPOSE 8081
 CMD ["gamegpt-engine"]

@@ -9,8 +9,8 @@ const data = Object.fromEntries(['countries', 'regions', 'cities'].map(k => [k, 
 const index = buildIndex(data);
 test('real geographic datasets include countries, first-level subdivisions and cities', () => {
   assert.ok(data.countries.features.length > 190);
-  assert.ok(data.regions.features.length > 4000);
-  assert.ok(data.cities.features.length > 7000);
+  assert.ok(data.regions.features.length > 1000 && data.regions.features.length < 2000);
+  assert.ok(data.cities.features.length > 5000);
   assert.ok(!data.countries.features.some(f => f.properties.ADM0_A3 === 'ATA'));
   for (const collection of Object.values(data)) {
     assert.equal(new Set(collection.features.map(f => f.properties.id)).size, collection.features.length);
@@ -63,4 +63,20 @@ test('province cities have valid parent regions and at most five ranked places',
   for (const region of france) assert.equal(buckets.get(region.properties.id)?.length, 5);
   const idf = france.find(r => r.properties.name === 'Île-de-France');
   assert.deepEqual(buckets.get(idf.properties.id).map(c => c.properties.NAME), ['Paris','Saint-Denis','Boulogne-Billancourt','Montreuil','Argenteuil']);
+});
+test('provinces are simplified per country and old region ids stay resolvable', () => {
+  const ids = new Set(data.regions.features.map(r => r.properties.id));
+  const perCountry = new Map();
+  for (const r of data.regions.features) perCountry.set(r.properties.adm0_a3, (perCountry.get(r.properties.adm0_a3) || 0) + 1);
+  assert.ok(Math.max(...perCountry.values()) <= 20);
+  assert.ok(perCountry.get('GBR') <= 12);
+  assert.ok(perCountry.get('SVN') <= 3 && perCountry.get('BEL') <= 3 && perCountry.get('LUX') === 1);
+  assert.equal(perCountry.get('FRA'), 18);
+  const { aliases, source_regions } = JSON.parse(readFileSync('public/data/region-aliases.json', 'utf8'));
+  for (const [from, to] of Object.entries(aliases)) {
+    assert.ok(!ids.has(Number(from)), `alias ${from} is still a province`);
+    assert.ok(ids.has(to), `alias ${from} targets missing province ${to}`);
+  }
+  assert.equal(Object.keys(aliases).length + ids.size, source_regions);
+  assert.ok(searchPlaces(index, 'Kent').some(p => p.kind === 'regions' && p.country === 'United Kingdom'));
 });
