@@ -215,5 +215,7 @@
 .party-color-5{background:var(--color-accent-dark)}.parliament-seats .party-color-5{color:var(--color-surface)}
 
 /* ---- L’or clair n’est jamais utilisé pour du texte sur fond clair ---- */
-.preview-balance dd,.economy-kpis strong.negative,.management-scroll .war-cost{color:var(--color-accent-dark)}
+.preview-balance dd,.economy-kpis strong.negative{color:var(--color-accent-dark)}
+.management-scroll .war-cost{background:var(--color-surface);border:1px solid var(--color-line);border-left:3px solid var(--color-accent-dark);border-radius:var(--radius-control);color:var(--color-primary);padding:10px 14px;font-size:13px}
 .ministry-draft-badge{color:var(--color-accent-dark);background:var(--color-surface);border:1px solid var(--color-accent)}
+.immersive-game .notification-stack>small{align-self:flex-start;font-size:10px;color:var(--color-surface-muted);text-shadow:none;background:color-mix(in srgb,var(--color-primary) 88%,transparent);border-radius:var(--radius-control);padding:4px 8px}
