@@ -355,6 +355,11 @@ impl Nation {
         let trade=self.relations.iter().filter(|r|r.trade_agreement&&!r.sanctions).count() as f64;
         let sanctions=self.relations.iter().filter(|r|r.sanctions).count() as f64;
         self.annual_extra_spending=e.gdp()*(self.policy.family+self.policy.integration+self.policy.energy_investment+fronts*0.35)/100.+self.energy.imports*self.energy.price*1.15+self.grid.annual_public_cost*(if self.development.has("advanced_nuclear"){0.95}else{1.})+self.military.annual_extra_cost.max(self.operations.annual_cost);
+        // Military personnel remain inhabitants, but are unavailable for civilian work.
+        let military_people=self.operations.personnel(&e.profile.code);
+        let workforce_share=(military_people/self.demography.population.max(1.)).clamp(0.,0.03)*0.6;
+        let workforce_revenue_loss=e.gdp()*workforce_share*(e.profile.revenue_ratio/100.).clamp(0.,1.);
+        self.annual_extra_spending+=workforce_revenue_loss+if fronts>0.{military_people*0.02}else{0.};
         self.annual_extra_spending+=self.society.annual_subsidies+self.operations.annexed_spending;
         self.annual_extra_spending+=self.europe.annual_contribution;
         self.annual_extra_spending+=self.development.education.annual_cost+e.gdp()*self.development.funding/100.;

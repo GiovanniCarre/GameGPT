@@ -61,11 +61,17 @@ export function CountryReportPanel({place,game,capital,close,requestMeeting}:{pl
   const impact=game?.nation?.operations?.territorial_impacts?.find(v=>v.country===code);
   const rows=s?[
     ['Dette publique',money(e?.debt??s.debt,currency),`${decimal(e?.debt_ratio??s.debt_ratio)} % du PIB`],
-    ['PIB nominal',money(e?.gdp??s.gdp,currency),'Production annuelle'],
-    ['PIB par habitant',`${decimal((e?.gdp??s.gdp)*1_000_000/Math.max(1,population||s.population),0)} ${currency==='EUR'?'€':'USD'}`,'PIB nominal / population'],
-    ['Population',decimal(population??s.population,0),report?.kind==='historical_reference'?'Estimation de la source':'Population actuelle'],
+    ['PIB nominal total',money(e?.gdp??s.gdp,currency),'Production annuelle avant effet de l’occupation'],
+    ...(impact&&impact.occupation+impact.damage>0?[[
+      'Production disponible',money(Math.max(0,(e?.gdp??s.gdp)-impact.unavailable_output),currency),'Estimation après occupation et dégâts'
+    ]]:[]),
+    ['PIB par habitant',`${decimal((e?.gdp??s.gdp)*1_000_000/Math.max(1,population||s.population),0)} ${currency==='EUR'?'€':'USD'}`,'PIB total / population totale'],
+    ['Population totale',decimal(population??s.population,0),report?.kind==='historical_reference'?'Estimation de la source':'Y compris habitants des territoires occupés'],
+    ...(impact&&impact.occupation>0?[[
+      'Population sous contrôle',decimal(Math.max(0,(population??s.population)-impact.unavailable_population),0),'Estimation hors territoires occupés'
+    ]]:[]),
     ['Solde public',`${decimal(e?e.accounts.balance/e.gdp*100:s.balance_ratio,2)} % du PIB`,`${money(e?.accounts.balance??s.balance,currency)} / an`],
-    ['Croissance réelle',`${decimal(e?.growth??s.growth,2)} %`,'Rythme annuel'],
+    ['Croissance réelle',`${decimal(e?.growth??s.growth,2)} %`,'Rythme annuel du PIB total'],
     ['Inflation',`${decimal(e?.inflation??s.inflation,2)} %`,'Prix à la consommation'],
     ['Chômage',`${decimal(e?.unemployment??s.unemployment,2)} %`,'Population active'],
   ]:[];

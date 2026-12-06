@@ -44,8 +44,8 @@ export const symbols:Record<string,string>={infantry:'●',armor:'▣',air:'✈'
 export const movementSpeed:Record<string,number>={infantry:3,armor:4,air:180,navy:15,missile:3,anti_missile:3};
 export const troopCount=(value:number)=>value>=1e6?`${(value/1e6).toFixed(1)} M`:value>=1000?`${(value/1000).toFixed(value<10000?1:0)} K`:Math.floor(value).toLocaleString('fr-FR');
 export const termsLabels:Record<string,string>={ceasefire:'Cessez-le-feu',annex:'Annexer des provinces',cede:'Céder nos provinces',vassal:'État vassal',reparations:'Indemnités de guerre',demilitarize:'Restrictions militaires'};
-export const missionLabels:Record<string,string>={garrison:'Garnison et réserve',recover:'Repli et réorganisation',defend:'Défense / libération',advance:'Offensive',regroup:'Regroupement',support:'Appui du front',air_defense:'Couverture antimissile'};
-export const operationStatus:Record<string,string>={awaiting_player:'Votre réponse est attendue',firing:'Mission de tir',awaiting_fuel:'Carburant insuffisant',ready:'Disponible',recovering:'Réorganisation',regrouping:'Regroupement',defending:'En défense',attacking:'Attaque',moving:'En déplacement',training:'En formation',destroyed:'Détruit',pending:'En attente',completed:'Effectuée',cancelled:'Annulée',accepted:'Accepté',refused:'Refusé',active:'Combats',surrender_requested:'Capitulation demandée',peace:'Paix',default:'Défaut souverain',distressed:'Dette sous tension',restructuring:'Restructuration',solvent:'Solvable'};
+export const missionLabels:Record<string,string>={garrison:'Garnison et réserve',recover:'Repli et réorganisation',defend:'Défense / libération',advance:'Offensive',intercept:'Interception ennemie',regroup:'Regroupement',support:'Appui du front',air_defense:'Couverture antimissile'};
+export const operationStatus:Record<string,string>={awaiting_player:'Votre réponse est attendue',firing:'Mission de tir',awaiting_fuel:'En déplacement',ready:'Disponible',recovering:'Réorganisation',regrouping:'Regroupement',defending:'En défense',attacking:'Attaque',moving:'En déplacement',training:'En formation',destroyed:'Détruit',pending:'En attente',completed:'Effectuée',cancelled:'Annulée',accepted:'Accepté',refused:'Refusé',active:'Combats',surrender_requested:'Capitulation demandée',peace:'Paix',default:'Défaut souverain',distressed:'Dette sous tension',restructuring:'Restructuration',solvent:'Solvable'};
 export const nearby=(a:Point,b:Point)=>{const dy=(a[1]-b[1])*Math.PI/180,dx=(a[0]-b[0])*Math.PI/180;const h=Math.sin(dy/2)**2+Math.cos(a[1]*Math.PI/180)*Math.cos(b[1]*Math.PI/180)*Math.sin(dx/2)**2;return 12742*Math.asin(Math.sqrt(Math.min(1,Math.max(0,h))))<30;};
 
 export function strikeActivity(group:Force,operations:Operations,hour:number){
@@ -58,7 +58,6 @@ export function strikeActivity(group:Force,operations:Operations,hour:number){
 export function airActivity(group:Force,operations:Operations,hour:number):{label:string;detail:string}{
  if(group.ready_hour>hour)return {label:'Formation',detail:'Le groupe aérien n’est pas encore opérationnel.'};
  if(group.cooldown>hour)return {label:'Réarmement',detail:`Prochaine mission possible dans ${group.cooldown-hour} h de jeu.`};
- if(group.status==='awaiting_fuel')return {label:'Sans carburant',detail:'Le groupe attend du carburant pour rejoindre sa destination.'};
  if(group.destination)return {label:'Déplacement',detail:'Repositionnement du groupe aérien ; cela ne signifie pas qu’une frappe est engagée.'};
  if(!group.automatic)return {label:'Attend un ordre',detail:'Sélectionnez une cible ennemie pour engager une frappe.'};
  const war=operations.campaigns.some(c=>c.active&&(c.a===group.country||c.b===group.country));

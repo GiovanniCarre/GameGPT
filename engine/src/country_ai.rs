@@ -40,6 +40,7 @@ impl Operations {
             let Some(r)=n.relations.iter().find(|r|r.code==code).cloned()else{continue;};
             if self.bankrupt(&code)||r.debt/r.gdp>1.7{continue;}
             let war=self.campaigns.iter().any(|c|c.active&&(c.a==code||c.b==code));
+            let surrendered=self.campaigns.iter().any(|c|c.active&&c.capitulated.as_deref()==Some(code.as_str()));
             let occupation=self.territorial_impacts.iter().find(|v|v.country==code).map(|v|v.occupation).unwrap_or(0.);
             let worst_score=self.campaigns.iter().filter(|c|c.active&&(c.a==code||c.b==code)).map(|c|if c.a==code{c.score}else{-c.score}).fold(0_f64,f64::min);
             let emergency=war&&(occupation>=0.25||worst_score<=-50.);
@@ -50,11 +51,11 @@ impl Operations {
             let recovery=self.finances.iter().find(|f|f.country==code&&f.penalty_until>hour)
                 .map(|f|1.-0.6*((f.penalty_until-hour) as f64/17_520.).clamp(0.,1.))
                 .unwrap_or(1.);
-            let mut budget=r.gdp*(if emergency{0.0015}else if threatened{0.0008}else if war{0.00025}else if strategy=="military"{0.00012}else{0.00006})*(if r.debt/r.gdp>1.3{0.35}else{1.})*recovery;let initial=budget;
+            let mut budget=r.gdp*(if emergency{0.0015}else if threatened{0.0008}else if war{0.00025}else if strategy=="military"{0.00012}else{0.00006})*(if r.debt/r.gdp>1.3{0.35}else{1.})*recovery*(1.-occupation).clamp(0.,1.)*(if war{0.3}else{1.});let initial=budget;
             let base=self.bases.iter().filter(|b|b.country==code&&b.health>0.&&b.ready_hour<=hour&&n.controls.iter().find(|v|v.region_id==b.region_id).is_none_or(|v|v.owner==code)).max_by(|a,b|a.health.total_cmp(&b.health)).cloned();
             if let Some(base)=base{
                 // Foreign supplies are purchased from the same finite resource model.
-                for (resource,desired) in [("ammunition",if war{500.}else{200.}),("fuel",if war{600.}else{250.})]{
+                for (resource,desired) in [("ammunition",if war{500.}else{200.})]{
                     let price=crate::war_economy::resource_price(resource);
                     let needed=(desired-self.resource_stock(n,&code,resource,&e.profile.code)).max(0.);
                     let amount=needed.min(budget*0.25/price);
@@ -69,7 +70,7 @@ impl Operations {
                     let missing=(equipment(&g.branch,g.personnel)-g.equipment).max(0.);let price=match g.branch.as_str(){"infantry"=>0.001,"armor"=>2.5,"air"=>45.,"navy"=>150.,_=>3.};let amount=missing.min((budget*0.5/price).floor()).max(0.);g.equipment+=amount;budget-=amount*price;
                 }
                 if let Some(b)=self.bases.iter_mut().find(|b|b.id==base.id){let repair=(100.-b.health).min(budget/5.).min(10.);b.health+=repair;budget-=repair*5.;}
-                let interval=if emergency{168}else if threatened{336}else{720};
+                let interval=if war{720}else if threatened{336}else{720};
                 let recruit_due=self.ai_countries[index].last_recruit.is_none_or(|h|hour.saturating_sub(h)>=interval);
                 let trained=self.groups.iter().filter(|g|g.country==code&&g.status!="destroyed").map(|g|g.personnel).sum::<f64>();
                 let ideal=crate::operations::starting_personnel(&code,r.population)*if emergency{2.5}else if threatened{2.0}else if war{4./3.}else{1.};
@@ -77,10 +78,10 @@ impl Operations {
                 let room=(available_population*0.03-trained).min(self.army_ceiling(&code,hour)-trained).max(0.);
                 let country_count=self.groups.iter().filter(|g|g.country==code&&g.status!="destroyed").count();
                 let slots=40_usize.saturating_sub(country_count).min(4096_usize.saturating_sub(self.groups.len()));
-                if recruit_due&&trained<ideal*0.85&&budget>5.&&slots>0{
+                if !surrendered&&recruit_due&&trained<ideal*0.85&&budget>5.&&slots>0{
                     let branch=if emergency||self.groups.iter().filter(|g|g.country==code&&g.status!="destroyed"&&g.branch=="infantry").map(|g|g.personnel).sum::<f64>()<ideal*0.5{"infantry"}else{"armor"};
                     let price=if branch=="infantry"{0.025}else{0.06};
-                    let wave_limit=if emergency{available_population*0.005}else if threatened{available_population*0.002}else{available_population*0.0005};
+                    let wave_limit=if war{available_population*0.0005}else if threatened{available_population*0.002}else{available_population*0.0005};
                     let max_group=((trained+room)*0.10).max(100.);
                     let people=((ideal-trained).min(room).min(budget/price).min(wave_limit).min(max_group*slots as f64)/100.).floor()*100.;
                     let group_limit=((trained+people)*0.10).max(100.);let parts=(people/group_limit).ceil() as usize;

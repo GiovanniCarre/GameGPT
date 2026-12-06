@@ -130,7 +130,7 @@ impl Military{
                 Ok(format!("{} en reconstitution pour sept jours ; réservistes et équipements engagés.",u.name))
             },
             Decision::Supply{resource,quantity}=>{
-                let price=match resource.as_str(){"ammunition"=>0.35,"fuel"=>0.2,_=>return Err("Stock militaire inconnu.")};
+                let price=match resource.as_str(){"ammunition"=>0.35,_=>return Err("Stock militaire inconnu.")};
                 let stock=if resource=="ammunition"{self.ammunition}else{self.fuel};let inbound=self.shipments.iter().filter(|s|s.status=="shipping"&&s.resource==resource).map(|s|s.quantity).sum::<f64>();
                 if !quantity.is_finite()||quantity<10.||quantity>2000.||stock+inbound+quantity>5000.||quantity*price>e.gdp()*0.02{return Err("Livraison de 10 à 2 000 lots, dépôt limité à 5 000 lots et coût limité à 2 % du PIB.");}
                 if self.shipments.iter().filter(|s|s.status=="shipping").count()>=10{return Err("Dix livraisons sont déjà en cours.");}
@@ -148,10 +148,10 @@ impl Military{
                 for (i,id) in units.iter().enumerate(){let u=self.units.iter().find(|u|u.id==*id).ok_or("Unité d’appui inconnue.")?;let appropriate=match mode.as_str(){"air"=>["fighter","bomber"].contains(&u.kind.as_str()),"artillery"=>u.kind=="artillery",_=>u.kind=="navy"};
                     if units[..i].contains(id)||!appropriate||u.status!="deployed"||u.front!=Some(region_id)||u.readiness<45.||u.strength<30.||u.cooldown_until>hour||u.refit_until.is_some(){return Err("Chaque unité doit être adaptée, déployée sur ce front, à au moins 45 de préparation et 30 % d’effectif, sans autre mission.");}
                 }
-                let multiplier=f64::from(intensity)*units.len() as f64;let ammo=8.*multiplier;let fuel=if mode=="artillery"{2.*multiplier}else{5.*multiplier};let cost=3.*multiplier;
-                if self.ammunition<ammo||self.fuel<fuel{return Err("Stocks insuffisants pour engager cette opération.");}if cost>e.gdp()*0.01{return Err("Le coût de cette opération dépasse 1 % du PIB.");}
+                let multiplier=f64::from(intensity)*units.len() as f64;let ammo=8.*multiplier;let fuel=0.;let cost=3.*multiplier;
+                if self.ammunition<ammo{return Err("Stocks insuffisants pour engager cette opération.");}if cost>e.gdp()*0.01{return Err("Le coût de cette opération dépasse 1 % du PIB.");}
                 let duration=match mode.as_str(){"air"=>12,"artillery"=>6,_=>18};let id=self.id();let execute=hour+duration;
-                self.ammunition-=ammo;self.fuel-=fuel;e.transfer(cost);
+                self.ammunition-=ammo;e.transfer(cost);
                 for unit in self.units.iter_mut().filter(|u|units.contains(&u.id)){unit.cooldown_until=execute+24;unit.readiness=(unit.readiness-8.).max(0.);}
                 if self.strikes.len()>=80{if let Some(i)=self.strikes.iter().position(|s|s.status!="pending"){self.strikes.remove(i);}}
                 self.strikes.push(Strike{id,region_id,started_hour:self.fronts[f].started_hour,kind:mode,target,intensity,units,ordered_hour:hour,execute_hour:execute,status:"pending".into(),cost,ammunition:ammo,fuel,damage:0.,friendly_losses:0.,civilian_losses:0.,protection:self.policy.protection.clone()});
@@ -239,9 +239,9 @@ impl Military{
                 if self.fronts[fi].status!="active"{continue;}
                 let region=self.fronts[fi].region_id;
                 let deployed=self.units.iter().enumerate().filter(|(_,u)|u.front==Some(region)&&u.status=="deployed"&&u.refit_until.is_none()).map(|(i,_)|i).collect::<Vec<_>>();
-                let count=deployed.len() as f64;let ammo_needed=count*0.03;let fuel_needed=count*0.04;
-                let supplied=if count>0.{(self.ammunition/ammo_needed).min(self.fuel/fuel_needed).min(1.)}else{0.};
-                self.ammunition=(self.ammunition-ammo_needed).max(0.);self.fuel=(self.fuel-fuel_needed).max(0.);
+                let count=deployed.len() as f64;let ammo_needed=count*0.03;
+                let supplied=if count>0.{(self.ammunition/ammo_needed).min(1.)}else{0.};
+                self.ammunition=(self.ammunition-ammo_needed).max(0.);
                 let f=&mut self.fronts[fi];f.supply=(supplied*(0.65+self.policy.logistics*2.)*(0.6+f.infrastructure/250.)).min(1.)*100.;
                 let mut land=0.;let mut air=0.;let mut shield=0.;let mut has_ground=false;
                 for &i in &deployed{let u=&self.units[i];let k=index(&u.kind).unwrap();let quality=u.strength/100.*u.readiness/100.*(0.7+u.experience/100.)*(0.5+u.morale/200.);land+=LAND[k]*quality;if ["fighter","bomber"].contains(&u.kind.as_str()){air+=quality*(if u.kind=="fighter"{14.}else{6.});}if u.kind=="air_defense"{shield+=quality*10.;}if ["infantry","armor"].contains(&u.kind.as_str())&&u.strength>10.{has_ground=true;}}

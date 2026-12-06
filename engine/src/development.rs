@@ -33,7 +33,7 @@ pub fn catalog()->Vec<Technology>{vec![
     tech("circular_industry","economy","Recyclage industriel avancé",3,&["industrial_ai","battery_materials"],180.,"Demande électrique −2 % ; croissance +0,1 point"),
     tech("robotics","economy","Robotique collaborative",3,&["semiconductors","industrial_ai"],210.,"Croissance +0,2 point"),
     tech("combined_arms","military","Doctrine interarmes",0,&[],0.,"Forces conventionnelles disponibles dès 2026"),
-    tech("logistics_network","military","Logistique militaire numérique",1,&["combined_arms","public_data"],90.,"Consommation de carburant en déplacement −15 %"),
+    tech("logistics_network","military","Logistique militaire numérique",1,&["combined_arms","public_data"],90.,"Modernisation de la logistique militaire"),
     tech("precision_guidance","military","Guidage de précision",1,&["combined_arms"],120.,"Pertes civiles des frappes −35 %"),
     tech("integrated_air_defense","military","Défense aérienne intégrée",2,&["precision_guidance","semiconductors"],180.,"Couverture des antimissiles : 250 → 350 km"),
     tech("network_warfare","military","Commandement en réseau",2,&["logistics_network","industrial_ai"],180.,"Puissance militaire nationale +10 %"),

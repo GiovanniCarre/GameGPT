@@ -39,22 +39,11 @@ impl Operations{
         let code=&e.profile.code;
         let regions:Vec<_>=self.region_weights.iter().filter(|r|r.position.is_some()&&n.controls.iter().find(|c|c.region_id==r.region_id).map(|c|c.owner.as_str()).unwrap_or(&r.country)==code&&!n.controls.iter().any(|c|c.region_id==r.region_id&&c.occupied)).map(|r|r.region_id).collect();
         if regions.is_empty(){return;}
-        let mut split_ids=std::collections::HashSet::new();
-        // Split idle infantry formations without adding people or equipment. Old orders and wartime deployments stay intact.
-        if !self.campaigns.iter().any(|c|c.active&&(c.a==*code||c.b==*code)){
-            while self.groups.iter().filter(|g|g.country==*code&&g.branch=="infantry"&&g.status!="destroyed").count()<regions.len()&&self.groups.len()<4096{
-                let Some(index)=self.groups.iter().enumerate().filter(|(_,g)|g.country==*code&&g.branch=="infantry"&&g.automatic&&g.status=="ready"&&g.ready_hour<=hour&&g.destination.is_none()&&g.personnel>=200.).max_by(|(_,a),(_,b)|a.personnel.total_cmp(&b.personnel)).map(|(i,_)|i)else{break;};
-                let mut split=self.groups[index].clone();
-                self.groups[index].personnel*=0.5;self.groups[index].nominal*=0.5;self.groups[index].equipment*=0.5;
-                split.personnel*=0.5;split.nominal*=0.5;split.equipment*=0.5;split.id=self.id();split_ids.insert(split.id);split.name=format!("Garnison #{}",split.id);split.ai_plan=None;split.movement_history.clear();self.groups.push(split);
-            }
-        }
         self.force_plan.garrisons.clear();
         for branch in ["infantry","armor","air","missile","anti_missile"]{
             let ids:Vec<_>=self.groups.iter().filter(|g|g.country==*code&&g.branch==branch&&g.status!="destroyed").map(|g|g.id).collect();
             for (slot,id) in ids.iter().enumerate(){
                 let region=regions[slot*regions.len()/ids.len().max(1)];self.force_plan.garrisons.insert(*id,region);
-                if split_ids.contains(id){if let Some(position)=self.region_weights.iter().find(|r|r.region_id==region).and_then(|r|r.position){if let Some(g)=self.groups.iter_mut().find(|g|g.id==*id){g.position=position;}}}
             }
         }
     }
@@ -86,14 +75,15 @@ impl Operations{
     pub(crate) fn force_plan_view(&self,n:&Nation,e:&Economy,hour:u64)->Value{
         let (min,max)=self.personnel_bounds(n,e,hour);
         let budget=e.accounts(&e.policy).ministries[3].max(0.);
-        let efficiency=n.society.production_rate.max(0.)*(1.-n.energy.shortage).clamp(0.,1.);
+        let at_war=self.campaigns.iter().any(|c|c.active&&(c.a==e.profile.code||c.b==e.profile.code));
+        let efficiency=n.society.production_rate.max(0.)*(1.-n.energy.shortage).clamp(0.,1.)*if at_war{0.3}else{1.};
         // Target roughly 100,000 recruits/month for a 67-million-person
         // country at full support, while keeping the cost inside the defense budget.
         let recruitment_budget=budget*0.87/365.;
         let unavailable=self.territorial_impacts.iter().find(|v|v.country==e.profile.code).map(|v|v.unavailable_population).unwrap_or(0.);
         let available_population=(n.demography.population-unavailable).max(0.);
         let public_support=(0.75+n.popularity/400.).clamp(0.75,1.);
-        let recruit_rate=(available_population*0.0015/30.*public_support*(1.+n.policy.family*0.1)).min(recruitment_budget/0.025).max(0.);
+        let recruit_rate=(available_population*0.0015/30.*public_support*(1.+n.policy.family*0.1)).min(recruitment_budget/0.025).max(0.)*if at_war{0.4}else{1.};
         // Fund only the recruits still needed, then devote the remaining daily
         // allocation to equipment instead of leaving it reserved but unused.
         let current_personnel=self.personnel(&e.profile.code);

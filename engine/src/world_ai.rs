@@ -7,7 +7,7 @@ impl World {
         for g in n.operations.groups.iter().filter(|g|g.status!="destroyed"&&g.ready_hour<=hour){
             let factor=match g.branch.as_str(){"armor"=>1.8,"infantry"=>1.,"air"=>0.9,"missile"=>0.3,"navy"=>0.15,_=>0.2};
             let readiness=if g.country==e.profile.code{(n.military.policy.readiness/75.).clamp(0.3,1.5)}else{self.governments.iter().find(|v|v.code==g.country).map(|v|v.readiness).unwrap_or(1.)};
-            *power.entry(g.country.clone()).or_default()+=g.personnel*factor*(0.2+0.8*(g.equipment/equipment(&g.branch,g.nominal).max(1.)).clamp(0.,1.4))*(0.35+0.65*g.organization)*readiness;
+            *power.entry(g.country.clone()).or_default()+=g.personnel*factor*(0.2+0.8*(g.equipment/equipment(&g.branch,g.nominal).max(1.)).clamp(0.,1.4))*readiness;
         }
         let actors:Vec<_>=self.governments.iter().enumerate().filter(|(_,g)|hour.saturating_sub(g.last_decision)>=(if g.strategy=="military"{336}else{720})&&seed(&g.code)%4==week%4).map(|(i,_)|i).collect();
         for index in actors{

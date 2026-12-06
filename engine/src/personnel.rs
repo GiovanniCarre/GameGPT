@@ -24,11 +24,11 @@ impl Operations {
         }
     }
     /// Above GROUP_TARGET formations, a country merges only as many pairs as it has extra groups:
-    /// the smallest formations first, each with its nearest compatible neighbour (same branch,
-    /// same destination, same garrison). Armies in combat and manual orders are left untouched.
+    /// the smallest formations first, each with its nearest compatible neighbour.
+    /// Automatic formations can leave their garrisons to meet; manual orders remain untouched.
     pub(crate) fn consolidate_groups(&mut self,n:&Nation,hour:u64){
         const GROUP_TARGET:usize=30;
-        const MERGE_RADIUS_KM:f64=30.;
+        const MERGE_RADIUS_KM:f64=120.;
         if hour%24!=0{return;}
         let mut counts=std::collections::BTreeMap::<String,usize>::new();
         for g in self.groups.iter().filter(|g|g.status!="destroyed"){*counts.entry(g.country.clone()).or_default()+=1;}
@@ -39,28 +39,43 @@ impl Operations {
             let limit=self.personnel(&code)*0.10;
             let mut eligible:Vec<usize>=self.groups.iter().enumerate().filter(|(_,g)|{
                 g.country==code&&g.automatic&&g.attack_target.is_none()&&g.cooldown<=hour&&g.personnel>0.
-                &&["ready","recovering","training","moving"].contains(&g.status.as_str())
+                &&["ready","recovering","training","moving","regrouping","defending"].contains(&g.status.as_str())
                 &&!n.counterpowers.revolts.iter().any(|r|r.status=="active"&&r.group==Some(g.id))
                 &&!self.missions.iter().any(|m|m.status=="pending"&&(m.group==g.id||(m.target_kind=="group"&&m.target_id==g.id)))
             }).map(|(i,_)|i).collect();
             eligible.sort_by(|a,b|self.groups[*a].personnel.total_cmp(&self.groups[*b].personnel).then(self.groups[*a].id.cmp(&self.groups[*b].id)));
+            let peaceful=!self.campaigns.iter().any(|c|c.active&&(c.a==code||c.b==code));
             let compatible=|a:&Group,b:&Group|{
                 a.branch==b.branch&&(a.ready_hour>hour)==(b.ready_hour>hour)
                 &&a.personnel+b.personnel<=limit
-                &&distance(a.position,b.position)<=MERGE_RADIUS_KM
-                &&match (a.destination,b.destination){(None,None)=>true,(Some(x),Some(y))=>distance(x,y)<=MERGE_RADIUS_KM,_=>false}
-                &&match (self.force_plan.garrisons.get(&a.id),self.force_plan.garrisons.get(&b.id)){(Some(x),Some(y))=>x==y,_=>true}
+                &&(peaceful||match (a.destination,b.destination){
+                    (None,None)=>true,
+                    (Some(x),Some(y))=>distance(x,y)<=MERGE_RADIUS_KM,
+                    (Some(x),None)=>distance(x,b.position)<=MERGE_RADIUS_KM,
+                    (None,Some(y))=>distance(a.position,y)<=MERGE_RADIUS_KM,
+                })
             };
-            let mut pairs=vec![];let mut used=std::collections::HashSet::new();
+            let mut pairs=vec![];let mut rendezvous=vec![];let mut used=std::collections::HashSet::new();
             for &i in &eligible{
                 if needed==0{break;}
                 if used.contains(&i){continue;}
                 let g=&self.groups[i];
                 let Some(j)=eligible.iter().copied().filter(|j|*j!=i&&!used.contains(j)&&compatible(g,&self.groups[*j]))
                     .min_by(|a,b|distance(g.position,self.groups[*a].position).total_cmp(&distance(g.position,self.groups[*b].position)))else{continue;};
-                used.insert(i);used.insert(j);needed-=1;
-                // The larger formation keeps its name, plan and orders.
-                pairs.push(if self.groups[j].personnel>g.personnel{(j,i)}else{(i,j)});
+                let (keep,drop)=if self.groups[j].personnel>g.personnel{(j,i)}else{(i,j)};
+                if distance(self.groups[keep].position,self.groups[drop].position)<=MERGE_RADIUS_KM{
+                    used.insert(i);used.insert(j);needed-=1;pairs.push((keep,drop));
+                }else if peaceful&&self.groups[keep].ready_hour<=hour&&self.groups[drop].ready_hour<=hour{
+                    used.insert(i);used.insert(j);needed-=1;rendezvous.push((keep,drop));
+                }
+            }
+            for (keep,drop) in rendezvous{
+                let position=self.groups[keep].position;
+                for index in [keep,drop]{
+                    let g=&mut self.groups[index];
+                    g.ai_plan=Some(crate::military_ai::Plan{mission:"consolidate".into(),reason:"Rassemblement des formations pour réduire leur nombre.".into(),campaign:None,city:None,position,region:None,decided_hour:hour,review_hour:hour+48});
+                    g.destination=Some(position);g.destination_region=None;g.status="moving".into();
+                }
             }
             for (keep,drop) in pairs{
                 let other=self.groups[drop].clone();let g=&mut self.groups[keep];

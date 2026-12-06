@@ -174,7 +174,24 @@ impl Operations{
         }
     }
     pub(crate) fn tick_finance(&mut self,n:&mut Nation,e:&mut Economy,hour:u64){
-        for i in 0..self.finances.len(){let code=self.finances[i].country.clone();let own=code==e.profile.code;let Some((gdp,debt,deficit))=(if own{Some((e.gdp(),e.debt+e.arrears,-e.accounts(&e.policy).balance/e.gdp()*100.))}else{n.relations.iter().find(|r|r.code==code).map(|r|(r.gdp,r.debt,r.spending_ratio-r.revenue_ratio))})else{continue;};            if !own{let cost=(self.personnel(&code)*0.045-gdp*0.015).max(0.)/365.;let war_cost=if self.campaigns.iter().any(|c|c.active&&(c.a==code||c.b==code)){gdp*0.0035/365.}else{0.};let workforce_cost=n.relations.iter().find(|r|r.code==code).map(|r|gdp*(self.personnel(&code)/r.population.max(1.)).clamp(0.,0.03)*0.6*(r.revenue_ratio/100.).clamp(0.,1.)/365.).unwrap_or(0.);let premium=if self.finances[i].penalty_until>hour{debt*0.04/365.}else{0.};if let Some(r)=n.relations.iter_mut().find(|r|r.code==code){r.debt+=cost+war_cost+workforce_cost+premium;}}let stressed=debt/gdp>1.75&&deficit>5.;let f=&mut self.finances[i];if stressed{f.distressed_days=f.distressed_days.saturating_add(1)}else{f.distressed_days=f.distressed_days.saturating_sub(2)};
+        for i in 0..self.finances.len(){
+            let code=self.finances[i].country.clone();let own=code==e.profile.code;
+            let Some((gdp,debt,base_deficit))=(if own{Some((e.gdp(),e.debt+e.arrears,-e.accounts(&e.policy).balance/e.gdp()*100.))}else{n.relations.iter().find(|r|r.code==code).map(|r|(r.gdp,r.debt,r.spending_ratio-r.revenue_ratio))})else{continue;};
+            let mut deficit=base_deficit;
+            if !own{
+                let people=self.personnel(&code);
+                let at_war=self.campaigns.iter().any(|c|c.active&&(c.a==code||c.b==code));
+                let cost=(people*0.045-gdp*0.015).max(0.)/365.;
+                let war_cost=if at_war{(gdp*0.0035+people*0.02)/365.}else{0.};
+                let workforce_cost=n.relations.iter().find(|r|r.code==code).map(|r|gdp*(people/r.population.max(1.)).clamp(0.,0.03)*0.6*(r.revenue_ratio/100.).clamp(0.,1.)/365.).unwrap_or(0.);
+                let premium=if self.finances[i].penalty_until>hour{debt*0.04/365.}else{0.};
+                // Occupation revenue losses are charged separately in tick_industry;
+                // include them here only when assessing the deficit and default risk.
+                let lost_revenue=n.relations.iter().find(|r|r.code==code).map(|r|self.territorial_impacts.iter().find(|v|v.country==code).map(|v|v.unavailable_output*r.revenue_ratio/100.).unwrap_or(0.)).unwrap_or(0.);
+                deficit+=(cost+war_cost+workforce_cost+premium)*365./gdp.max(1.)*100.+lost_revenue/gdp.max(1.)*100.;
+                if let Some(r)=n.relations.iter_mut().find(|r|r.code==code){r.debt+=cost+war_cost+workforce_cost+premium;}
+            }
+            let stressed=debt/gdp.max(1.)>1.75&&deficit>5.;let f=&mut self.finances[i];if stressed{f.distressed_days=f.distressed_days.saturating_add(1)}else{f.distressed_days=f.distressed_days.saturating_sub(2)};
             if f.status!="default"&&f.distressed_days>=60{f.status="default".into();f.defaults+=1;f.penalty_until=hour+17520;if own{e.credit_blocked=true;e.credit_premium=4.;n.popularity=(n.popularity-15.).max(0.);n.stability=(n.stability-12.).max(0.);}else if let Some(r)=n.relations.iter_mut().find(|r|r.code==code){r.growth=(r.growth-1.5).max(-15.);}self.report(hour,None,&code,format!("{code} est en défaut souverain après soixante jours de dette supérieure à 175 % du PIB et de déficit supérieur à 5 %. Accès au crédit suspendu ; une restructuration est nécessaire."));}
             else if f.status!="default"{f.status=if f.distressed_days>0{"distressed"}else if f.penalty_until>hour{"restructuring"}else{"solvent"}.into();}
             if !own&&self.finances[i].penalty_until>0&&self.finances[i].penalty_until<=hour{if let Some(r)=n.relations.iter_mut().find(|r|r.code==code){r.growth=(r.growth+1.).min(8.);}self.finances[i].penalty_until=0;}
