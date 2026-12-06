@@ -1,0 +1,219 @@
+/* Composants communs, chargés en dernier : ils alignent les variantes historiques
+   (cartes, boutons, onglets, messages, champs) sur la charte définie dans app.css. */
+
+/* ---- Dock et sous-menus ---- */
+.map-dock,.dock-submenu{background:var(--color-background);border-color:var(--color-border);color:var(--color-primary);box-shadow:var(--shadow-float)}
+.dock-main,.dock-submenu button{color:var(--color-primary);font-family:var(--font-body)}
+.dock-main:hover,.dock-main.active,.dock-item.expanded .dock-main,.dock-submenu button:hover,.dock-submenu button.active{background:var(--color-surface-muted);color:var(--color-primary)}
+.dock-main.active{box-shadow:inset 0 -2px 0 var(--color-accent)}
+.dock-submenu{border-bottom-color:var(--color-accent);border-radius:var(--radius-card) var(--radius-card) 0 0}
+.dock-submenu>small{text-transform:uppercase;letter-spacing:1.4px;font-weight:700;color:var(--color-text-muted)}
+.dock-submenu button{border-radius:var(--radius-control);font-size:13px}
+.dock-submenu button.active{font-weight:600}
+.dock-submenu button>span:last-child{color:var(--color-text-muted)}
+
+/* ---- Fenêtre de gestion ---- */
+.game-management-modal{border-radius:var(--radius-card);border-color:var(--color-border);background:var(--color-background)}
+.management-title{background:var(--color-primary);color:var(--color-surface);font-family:var(--font-body);border-bottom:2px solid var(--color-accent)}
+.army-management-modal{background:var(--color-background);border-radius:var(--radius-card)}
+.army-management-modal .management-title{background:var(--color-primary);color:var(--color-surface);border-bottom:2px solid var(--color-accent)}
+.section-page-heading{margin-bottom:18px}
+.section-page-heading h1{font:700 22px var(--font-title);letter-spacing:-.5px;color:var(--color-primary)}
+.section-page-heading p{font-size:12px}
+
+/* ---- Cartes ---- */
+.nation-card,.statecraft-card,.debt-card,.ledger-card,.economy-chart,.public-accounts>article,.government-info-card,.economic-method,.power-project,.custom-tax-card,.ministry-program{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-card);box-shadow:none;color:var(--color-primary)}
+.management-scroll .operation-summary,.management-scroll .operation-form,.management-scroll .operation-list article,.management-scroll .foreign-peace-result,.management-scroll .foreign-peace-sides section{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-card);color:var(--color-primary)}
+.nation-card{padding:20px;margin-bottom:16px}
+.nation-card h2,.statecraft-card h2,.debt-card h2,.ledger-card h2{font:600 16px/1.3 var(--font-title);letter-spacing:-.2px;color:var(--color-primary)}
+.nation-card p,.statecraft-card p{font-size:13px;line-height:1.6;color:var(--color-primary-secondary)}
+.national-two-columns{gap:16px}
+
+/* ---- Indicateurs ---- */
+.government-stat-grid article,.country-stat-grid article,.economy-kpis article,.loan-estimates article{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-card);padding:16px}
+.government-stat-grid article>span,.country-stat-grid article>span,.economy-kpis article>span{font-size:11px;letter-spacing:.2px;color:var(--color-text-muted)}
+.government-stat-grid article>strong,.country-stat-grid strong,.economy-kpis strong,.loan-estimates strong{font:600 20px var(--font-title);letter-spacing:-.4px;color:var(--color-primary);margin:8px 0 4px}
+.government-stat-grid article>small,.economy-kpis small{font-size:11px;color:var(--color-text-muted)}
+
+/* ---- Lignes de données et listes ---- */
+.nation-data-row{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:9px 0;border-bottom:1px solid var(--color-line);font-size:13px;color:var(--color-primary-secondary)}
+.nation-data-row strong{color:var(--color-primary);font-weight:600}
+.nation-list>div{border-color:var(--color-line)}
+
+/* ---- Boutons des panneaux ----
+   Trois variantes seulement : principal (marine), secondaire (blanc bordé), danger (accent foncé).
+   Même hauteur, même police, même arrondi partout. */
+.nation-action,.national-policy-footer>button,.start-game,.front-card>button,.enact-policy,.add-tax-form button,.army-footer .army-apply,.army-footer .army-reset,.army-dashboard .army-policy-apply,
+.nation-action-grid button,.government-link-button,.institution-warning button,.statecraft-actions button,.political-confirm button,.tactical-buttons button,.peace-terms button,.reset-policy,
+.management-scroll :where(.nation-card,.operation-form,.operation-summary,.defense-fold-body,.education-program,.statecraft-card,.nation-list>div,.ministry-overview-grid>article)>button{
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:38px;padding:8px 16px;
+  border-radius:var(--radius-control);font:600 13px/1.25 var(--font-body);letter-spacing:0;text-transform:none;
+  background:var(--color-surface);border:1px solid var(--color-border);color:var(--color-primary);
+  box-shadow:none;filter:none;background-image:none;cursor:pointer;transition:background .15s,border-color .15s,color .15s}
+/* Principal */
+.nation-action,.national-policy-footer>button.nation-action,.start-game,.front-card>button,.enact-policy,.add-tax-form button,.army-footer .army-apply,.political-confirm button:first-of-type,
+.management-scroll :where(.nation-card,.operation-form,.operation-summary,.defense-fold-body,.education-program,.statecraft-card)>button:not([class]){
+  background:var(--color-primary);border-color:var(--color-primary);color:var(--color-surface)}
+/* Danger */
+.nation-action.danger,.management-scroll :where(.nation-card,.operation-form,.defense-fold-body)>button.danger{background:var(--color-accent-dark);border-color:var(--color-accent-dark);color:var(--color-surface)}
+/* Survol */
+.nation-action-grid button:hover:not(:disabled),.national-policy-footer>button:not(.nation-action):hover:not(:disabled),.government-link-button:hover,.institution-warning button:hover,.statecraft-actions button:hover:not(:disabled),.political-confirm button:not(:first-of-type):hover:not(:disabled),.tactical-buttons button:hover:not(:disabled),.peace-terms button:hover:not(:disabled),.reset-policy:hover:not(:disabled),.army-footer .army-reset:hover:not(:disabled),.army-dashboard .army-policy-apply:hover:not(:disabled),
+.management-scroll :where(.nation-list>div,.ministry-overview-grid>article)>button:hover:not(:disabled){background:var(--color-surface-muted);border-color:var(--color-border)}
+.nation-action:hover:not(:disabled),.start-game:hover:not(:disabled),.front-card>button:hover:not(:disabled),.enact-policy:hover:not(:disabled),.add-tax-form button:hover:not(:disabled),.army-footer .army-apply:hover:not(:disabled),.political-confirm button:first-of-type:hover:not(:disabled),
+.management-scroll :where(.nation-card,.operation-form,.operation-summary,.defense-fold-body,.education-program,.statecraft-card)>button:not([class]):hover:not(:disabled){background:var(--color-primary-secondary);border-color:var(--color-primary-secondary)}
+.nation-action.danger:hover:not(:disabled),.management-scroll :where(.nation-card,.operation-form,.defense-fold-body)>button.danger:hover:not(:disabled){background:color-mix(in srgb,var(--color-accent-dark) 85%,#000)}
+.ministry-overview-grid article>button{width:100%;background:var(--color-surface);color:var(--color-primary);border:1px solid var(--color-border);border-radius:var(--radius-control);padding:8px 16px;font-size:13px}
+.ministry-overview-grid article>button:hover{background:var(--color-surface-muted)}
+.party-management .nation-action-grid button{font-size:12px;padding:8px 10px}
+/* Désactivé : même rendu partout */
+.management-scroll button:disabled,.start-game:disabled{opacity:.45;cursor:not-allowed;filter:none}
+/* Bouton de fermeture de la fenêtre */
+.management-title button{width:32px;height:32px;border-radius:var(--radius-control);border:1px solid color-mix(in srgb,var(--color-surface) 22%,transparent);background:transparent;color:var(--color-surface)}
+.management-title button:hover{background:color-mix(in srgb,var(--color-surface) 12%,transparent)}
+
+/* ---- Boutons de la carte et de la barre du haut ----
+   Un seul style sombre ; l’or est réservé à l’état actif (lecture, vitesse, mode de carte). */
+.immersive-game .time-controls>button,.immersive-game .speed-controls button,.immersive-game .save-game-button,.immersive-game .messages-trigger,.immersive-game .notification-reset,
+.immersive-game .map-quick-tools button,.immersive-game .map-type-control nav button,.immersive-game .map-controls button,.immersive-game .country-menu-button{
+  border-radius:var(--radius-control);font:500 12px/1 var(--font-body);letter-spacing:0;filter:none;box-shadow:none;transition:background .15s,color .15s,border-color .15s}
+.immersive-game .time-controls>button,.immersive-game .save-game-button,.immersive-game .messages-trigger,.immersive-game .notification-reset,.immersive-game .map-quick-tools button{
+  min-height:32px;padding:0 11px;display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  background:color-mix(in srgb,var(--color-primary) 92%,transparent);border:1px solid color-mix(in srgb,var(--color-surface) 16%,transparent);color:var(--color-surface-muted)}
+.immersive-game .map-quick-tools button{width:32px;padding:0}
+.immersive-game .speed-controls button,.immersive-game .map-type-control nav button,.immersive-game .map-controls button{background:transparent;border:1px solid transparent;color:var(--color-surface-muted)}
+.immersive-game .speed-controls button{min-height:28px;padding:0 9px}
+.immersive-game .map-type-control nav button{min-height:30px;padding:0 6px}
+.immersive-game .time-controls>button:hover:not(:disabled),.immersive-game .save-game-button:hover:not(:disabled),.immersive-game .messages-trigger:hover,.immersive-game .notification-reset:hover,.immersive-game .map-quick-tools button:hover,
+.immersive-game .speed-controls button:hover:not(:disabled),.immersive-game .map-type-control nav button:hover,.immersive-game .map-controls button:hover{background:color-mix(in srgb,var(--color-surface) 12%,var(--color-primary));color:var(--color-surface)}
+.immersive-game .time-controls .play-button,.immersive-game .speed-controls button.active,.immersive-game .map-type-control nav button.active{background:var(--color-accent);border-color:var(--color-accent);color:var(--color-primary);font-weight:600}
+.immersive-game .time-controls .play-button:hover:not(:disabled){background:var(--color-accent-light);border-color:var(--color-accent-light);color:var(--color-primary)}
+.immersive-game .notification-reset{width:100%}
+.immersive-game .country-menu-button{background:transparent;border:0;color:var(--color-surface)}
+.immersive-game .country-menu-button:hover{background:color-mix(in srgb,var(--color-surface) 8%,transparent)}
+.nation-action:disabled,.nation-action-grid button:disabled,.national-policy-footer>button:disabled,.statecraft-actions button:disabled,.tactical-buttons button:disabled{opacity:.45;cursor:not-allowed}
+.nation-action-grid{gap:8px}
+.national-policy-footer{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:14px 0 0;border-top:1px solid var(--color-line);font-size:13px}
+.national-policy-footer>span{margin-right:auto}
+
+/* ---- Onglets ---- */
+.governance-tabs,.research-branch-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 18px;padding-bottom:12px;border-bottom:1px solid var(--color-line)}
+.governance-tabs button,.research-branch-tabs button,.defense-compact-nav button,.army-management-modal .defense-compact-nav button{background:var(--color-surface);border:1px solid var(--color-border);color:var(--color-primary-secondary);border-radius:999px;padding:7px 14px;font:500 12px var(--font-body)}
+.governance-tabs button:hover,.research-branch-tabs button:hover,.defense-compact-nav button:hover{background:var(--color-surface-muted)}
+.governance-tabs button.active,.research-branch-tabs button.active,.defense-compact-nav button.active,.army-management-modal .defense-compact-nav button.active{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-surface)}
+.army-management-modal .defense-compact-nav{background:var(--color-background);border-bottom:1px solid var(--color-line)}
+.economy-subnav{background:var(--color-surface);border-color:var(--color-line);border-radius:var(--radius-card)}
+.economy-subnav button.active{background:var(--color-primary);color:var(--color-surface)}
+
+/* ---- Messages ---- */
+.nation-notice,.economy-message,.vote-explanation,.institution-warning{background:var(--color-surface);border:1px solid var(--color-line);border-left:3px solid var(--color-accent);border-radius:var(--radius-control);color:var(--color-primary-secondary);font-size:12px;line-height:1.6;padding:11px 14px}
+.nation-notice{margin:0 0 14px}
+.nation-error,.game-error,.preview-error{background:var(--color-surface);border:1px solid var(--color-line);border-left:3px solid var(--color-accent-dark);border-radius:var(--radius-control);color:var(--color-accent-dark);font-size:12px;padding:11px 14px}
+.political-confirm{background:var(--color-surface);border:1px solid var(--color-accent);border-radius:var(--radius-card)}
+
+/* ---- Champs ---- */
+.management-scroll select,.management-scroll input[type=number],.management-scroll input[type=text],.management-scroll input[type=search],.country-menu select{background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-control);color:var(--color-primary);padding:8px 10px;font:13px var(--font-body);color-scheme:light}
+.management-scroll .strategic-panel select,.management-scroll .strategic-panel input:not([type=range]):not([type=checkbox]){background:var(--color-surface);border:1px solid var(--color-border);border-radius:var(--radius-control);color:var(--color-primary);padding:8px 10px;font:13px var(--font-body);color-scheme:light}
+.management-scroll :where(.operation-form,.operation-summary,.statecraft-card)>button{justify-self:start;width:auto}
+.management-scroll select:focus-visible,.management-scroll input:focus-visible{outline:2px solid var(--color-accent);outline-offset:1px}
+.management-scroll label{font-size:12px;color:var(--color-primary-secondary)}
+.tax-rate-limits,.tax-rate-control .tax-rate-limits label{color:var(--color-text-muted);font-size:11px}
+.tax-rate-control .tax-rate-limits input[type=number]{background:var(--color-surface);border:1px solid var(--color-border);color:var(--color-primary);border-radius:var(--radius-control)}
+.plain-fieldset{border:0;padding:0;margin:0;min-width:0}
+
+/* ---- Tableau de défense : même typographie que les autres panneaux ---- */
+.army-dashboard{background:var(--color-background);font-family:var(--font-body)}
+.army-dashboard h1,.army-dashboard h2,.army-dashboard h3{font-family:var(--font-title)}
+.army-dashboard header{background:var(--color-background);color:var(--color-primary);border-bottom:1px solid var(--color-line)}
+.army-dashboard{--army-gold:var(--color-accent-dark)}
+.army-footer .army-apply{background:var(--color-primary);border:1px solid var(--color-primary);color:var(--color-surface);border-radius:var(--radius-control)}
+.army-footer .army-apply:hover:not(:disabled){background:var(--color-primary-secondary)}
+
+/* ---- Légendes de carte ---- */
+.legend-dot.us{color:var(--data-us)}.legend-dot.ally{color:var(--data-ally)}.legend-dot.enemy,.legend-dot.war{color:var(--data-enemy)}.legend-dot.neutral{color:var(--data-neutral)}.legend-dot.eu{color:var(--data-eu)}.legend-dot.good{color:var(--data-good)}.legend-dot.bad{color:var(--data-bad)}
+.map-gradient{background:linear-gradient(90deg,var(--data-bad),var(--data-mid),var(--data-good))}
+.map-gradient[data-reverse]{background:linear-gradient(90deg,var(--data-good),var(--data-mid),var(--data-bad))}
+.peace-region{stroke:var(--color-primary-dark);stroke-width:1;cursor:pointer}
+.peace-region.claimed,.peace-region-key.claimed{fill:var(--data-claimed);background:var(--data-claimed)}
+.peace-region.occupied,.peace-region-key.occupied{fill:var(--data-occupied);background:var(--data-occupied)}
+.peace-region.other,.peace-region-key.other{fill:var(--data-other);background:var(--data-other)}
+
+/* ---- Curseurs : un seul modèle dans toute l’interface ----
+   Piste de 6 px remplie jusqu’à --fill, poignée blanche cerclée de marine. */
+:is(.policy-slider,.army-range-track,.peace-indemnity,.tactical-card,.operation-form,.management-scroll,.country-action-dialog) input[type=range]{
+  -webkit-appearance:none;appearance:none;display:block;width:100%;height:6px;min-height:0;margin:14px 0 10px;padding:0;border:0;border-radius:999px;cursor:pointer;box-shadow:none;accent-color:var(--color-primary);
+  background:linear-gradient(to right,var(--color-primary-secondary) 0 var(--fill,0%),var(--color-surface-muted) var(--fill,0%) 100%)}
+.army-dashboard .army-range-track input[type=range]{margin:0}
+:is(.policy-slider,.army-range-track,.peace-indemnity,.tactical-card,.operation-form,.management-scroll,.country-action-dialog) input[type=range]::-webkit-slider-thumb{
+  -webkit-appearance:none;appearance:none;width:18px;height:18px;border-radius:50%;background:var(--color-surface);border:3px solid var(--color-primary);box-shadow:0 1px 4px color-mix(in srgb,var(--color-primary) 30%,transparent);cursor:grab}
+:is(.policy-slider,.army-range-track,.peace-indemnity,.tactical-card,.operation-form,.management-scroll,.country-action-dialog) input[type=range]::-moz-range-thumb{
+  width:12px;height:12px;border-radius:50%;background:var(--color-surface);border:3px solid var(--color-primary);box-shadow:0 1px 4px color-mix(in srgb,var(--color-primary) 30%,transparent);cursor:grab}
+:is(.policy-slider,.army-range-track,.peace-indemnity,.tactical-card,.operation-form,.management-scroll,.country-action-dialog) input[type=range]:active::-webkit-slider-thumb{cursor:grabbing;border-color:var(--color-accent)}
+:is(.policy-slider,.army-range-track,.peace-indemnity,.tactical-card,.operation-form,.management-scroll,.country-action-dialog) input[type=range]:focus-visible{outline:2px solid var(--color-accent);outline-offset:6px}
+:is(.policy-slider,.army-range-track,.peace-indemnity,.tactical-card,.operation-form,.management-scroll,.country-action-dialog) input[type=range]:disabled{opacity:.45;cursor:not-allowed}
+.policy-slider{padding:12px 14px;border:1px solid var(--color-line);border-radius:var(--radius-card);background:var(--color-surface);margin:0 0 10px}
+.policy-slider .tax-rate-heading{display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+.policy-slider .tax-rate-heading>span{font-size:13px;font-weight:500;color:var(--color-primary)}
+.policy-slider .tax-rate-heading strong{font:600 17px var(--font-title);color:var(--color-primary)}
+.policy-slider .tax-rate-heading strong{white-space:nowrap;text-align:right}
+.policy-slider .tax-rate-heading strong small{display:inline;margin-left:4px;font:400 11px var(--font-body);color:var(--color-text-muted)}
+
+/* ---- Cases à cocher et boutons radio ---- */
+:is(.management-scroll,.country-action-dialog,.country-menu) :is(input[type=checkbox],input[type=radio]){width:16px;height:16px;margin:0;accent-color:var(--color-primary);cursor:pointer}
+.immersive-game .map-layer-options input[type=checkbox]{width:14px;height:14px;accent-color:var(--color-accent)}
+.management-scroll label:has(>input[type=checkbox]){display:flex;align-items:center;gap:8px;cursor:pointer}
+
+/* ---- Blocs repliables ---- */
+.management-scroll details>summary,.defense-fold>summary{display:flex;align-items:center;gap:8px;list-style:none;cursor:pointer;padding:10px 2px;font:600 13px var(--font-body);color:var(--color-primary)}
+.management-scroll details>summary::-webkit-details-marker{display:none}
+.management-scroll details>summary::before{content:'';width:7px;height:7px;border-right:2px solid var(--color-text-muted);border-bottom:2px solid var(--color-text-muted);transform:rotate(-45deg);transition:transform .15s;flex:none}
+.management-scroll details[open]>summary::before{transform:rotate(45deg)}
+.management-scroll .defense-fold{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-card)}
+.management-scroll .defense-fold>summary{padding:12px 14px}
+
+/* ---- Listes déroulantes de la carte : même style sombre que les autres commandes ---- */
+.immersive-game .map-type-control select,.immersive-game .map-layer-options select{min-height:30px;padding:0 8px;border-radius:var(--radius-control);border:1px solid color-mix(in srgb,var(--color-surface) 16%,transparent);background:color-mix(in srgb,var(--color-primary) 92%,transparent);color:var(--color-surface-muted);font:500 12px var(--font-body);color-scheme:dark}
+.policy-slider .tax-rate-limits label>span{font-size:11px}
+.army-dashboard .army-objectives .army-goals-table .army-soldier-row input.army-target-input{color:var(--color-primary)}
+
+/* ---- Menus flottants : même modèle que les sous-menus du dock ---- */
+.immersive-game .country-action-menu,.country-action-menu{min-width:240px;padding:8px;background:var(--color-background);border:1px solid var(--color-border);border-bottom:2px solid var(--color-accent);border-radius:var(--radius-card);box-shadow:var(--shadow-float);color:var(--color-primary)}
+.country-action-menu h3{margin:4px 8px 0;font:600 15px var(--font-title);color:var(--color-primary)}
+.country-action-menu small{display:block;margin:2px 8px 8px;font-size:12px;color:var(--color-text-muted)}
+.immersive-game .country-action-menu button,.country-action-menu button{display:flex;width:100%;align-items:center;min-height:34px;padding:0 10px;border:0;border-radius:var(--radius-control);background:transparent;color:var(--color-primary);font:500 13px var(--font-body);text-align:left;box-shadow:none}
+.immersive-game .country-action-menu button:hover,.country-action-menu button:hover{background:var(--color-surface-muted)}
+.country-action-menu button.danger{color:var(--color-accent-dark);font-weight:600}
+.country-action-menu button.menu-close{color:var(--color-text-muted)}
+.country-action-menu hr{border:0;border-top:1px solid var(--color-line);margin:6px 4px}
+
+/* ---- Fenêtre d’action sur un pays : même charte que les fenêtres de gestion ---- */
+.country-action-dialog{background:var(--color-background);color:var(--color-primary);border:1px solid var(--color-border);border-radius:var(--radius-card);box-shadow:var(--shadow-float);padding:0 20px 20px}
+.country-action-dialog>header{height:auto;margin:0 -20px 4px;padding:12px 16px;background:var(--color-primary);color:var(--color-surface);border-bottom:2px solid var(--color-accent);border-radius:var(--radius-card) var(--radius-card) 0 0}
+.country-action-dialog>header button{width:32px;height:32px;padding:0;min-height:0;background:transparent;border:1px solid color-mix(in srgb,var(--color-surface) 22%,transparent);color:var(--color-surface)}
+.country-action-dialog>header button:hover{background:color-mix(in srgb,var(--color-surface) 12%,transparent)}
+.country-action-dialog h2,.country-action-dialog h3{font-family:var(--font-title);color:var(--color-primary)}
+.country-action-dialog>header :is(h2,h3,strong){color:var(--color-surface)}
+.country-action-dialog>header p,.country-action-dialog>header small{color:var(--color-surface-muted)}
+.country-action-dialog p{font-size:13px;line-height:1.6;color:var(--color-primary-secondary)}
+.country-action-dialog label{font-size:12px;font-weight:600;color:var(--color-primary-secondary)}
+.country-action-dialog select,.country-action-dialog input:not([type=range]):not([type=checkbox]){background:var(--color-surface);color:var(--color-primary);border:1px solid var(--color-border);border-radius:var(--radius-control);padding:8px 10px;font:13px var(--font-body);color-scheme:light}
+.country-action-dialog>button,.country-action-dialog :is(.nation-action-grid,.operation-list article)>button{min-height:38px;padding:8px 16px;border-radius:var(--radius-control);font:600 13px var(--font-body);background:var(--color-surface);border:1px solid var(--color-border);color:var(--color-primary)}
+.country-action-dialog>button:hover:not(:disabled){background:var(--color-surface-muted)}
+.country-action-dialog>button:last-of-type{background:var(--color-primary);border-color:var(--color-primary);color:var(--color-surface)}
+.country-action-dialog>button:last-of-type:hover:not(:disabled){background:var(--color-primary-secondary)}
+.country-action-dialog>button.danger,.country-action-dialog .danger>button{background:var(--color-accent-dark);border-color:var(--color-accent-dark);color:var(--color-surface)}
+.country-action-dialog button:disabled{opacity:.45;cursor:not-allowed}
+.country-action-dialog .operation-list article{background:var(--color-surface);border:1px solid var(--color-line);border-radius:var(--radius-card);color:var(--color-primary)}
+.immersive-game .country-menu-button small{color:var(--color-border)}
+
+/* ---- Hémicycle : une couleur distincte par groupe, texte toujours lisible ---- */
+.parliament-seats span{font-weight:600}
+.party-color-0{background:var(--color-primary)}.parliament-seats .party-color-0{color:var(--color-surface)}
+.party-color-1{background:var(--color-accent)}.parliament-seats .party-color-1{color:var(--color-primary)}
+.party-color-2{background:color-mix(in srgb,var(--color-primary-secondary) 60%,var(--color-surface))}.parliament-seats .party-color-2{color:var(--color-surface)}
+.party-color-3{background:var(--color-border)}.parliament-seats .party-color-3{color:var(--color-primary)}
+.party-color-4{background:var(--color-accent-pale)}.parliament-seats .party-color-4{color:var(--color-primary)}
+.party-color-5{background:var(--color-accent-dark)}.parliament-seats .party-color-5{color:var(--color-surface)}
+
+/* ---- L’or clair n’est jamais utilisé pour du texte sur fond clair ---- */
+.preview-balance dd,.economy-kpis strong.negative,.management-scroll .war-cost{color:var(--color-accent-dark)}
+.ministry-draft-badge{color:var(--color-accent-dark);background:var(--color-surface);border:1px solid var(--color-accent)}
