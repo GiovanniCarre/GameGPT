@@ -1,4 +1,5 @@
-/* Palette de l’interface : un fond clair, deux couleurs principales et un accent. */
+/* Charte graphique : un fond clair, deux couleurs principales et un accent.
+   Toutes les couleurs de l’interface doivent venir de ces jetons. */
 :root {
   --palette-background: #f3f5f5;
   --palette-primary: #172b3e;
@@ -11,35 +12,31 @@
   /* Nuances dérivées pour les surfaces, les textes et les états interactifs. */
   --color-surface: #fff;
   --color-surface-muted: color-mix(in srgb, var(--color-background) 85%, var(--color-primary) 15%);
-  --color-text-muted: color-mix(in srgb, var(--color-primary-secondary) 70%, var(--color-surface) 30%);
+  --color-text-muted: color-mix(in srgb, var(--color-primary-secondary) 88%, var(--color-surface) 12%);
   --color-border: color-mix(in srgb, var(--color-primary-secondary) 30%, var(--color-surface) 70%);
+  --color-line: color-mix(in srgb, var(--color-primary-secondary) 14%, var(--color-surface) 86%);
   --color-primary-dark: color-mix(in srgb, var(--color-primary) 70%, #000 30%);
   --color-accent-light: color-mix(in srgb, var(--color-accent) 70%, var(--color-surface) 30%);
   --color-accent-dark: color-mix(in srgb, var(--color-accent) 75%, var(--color-primary) 25%);
   --color-accent-pale: color-mix(in srgb, var(--color-accent) 30%, var(--color-surface) 70%);
-}
 
-/* Navigation et menus : surfaces claires sur la carte. */
-.map-dock, .dock-submenu {
-  background: var(--color-background);
-  border-color: var(--color-border);
-  color: var(--color-primary);
-}
-.dock-main, .dock-submenu button { color: var(--color-primary); }
-.dock-main:hover, .dock-main.active, .dock-item.expanded .dock-main,
-.dock-submenu button:hover { background: var(--color-surface-muted); color: var(--color-primary); }
-.dock-submenu > small, .dock-submenu button > span:last-child { color: var(--color-primary-secondary); }
-.dock-submenu { border-bottom-color: var(--color-accent); }
+  /* Couleurs de données : identiques à celles peintes sur la carte (WorldMap). */
+  --data-us: #448ff0;
+  --data-ally: #50b879;
+  --data-enemy: #ef5b55;
+  --data-neutral: #98a1ac;
+  --data-eu: #598bcc;
+  --data-good: #69ad97;
+  --data-mid: #d6b475;
+  --data-bad: #bc6254;
+  --data-claimed: #d8ad69;
+  --data-occupied: #659b8c;
+  --data-other: #627e81;
 
-/* Le tableau de défense utilise les mêmes surfaces que les autres menus. */
-.army-management-modal {
-  --color-primary: color-mix(in srgb, var(--palette-background) 85%, var(--palette-primary) 15%);
-  --color-primary-dark: var(--palette-background);
-  --color-primary-secondary: color-mix(in srgb, var(--palette-secondary) 30%, #fff 70%);
-  --color-background: var(--palette-primary);
-  --color-surface-muted: var(--palette-primary);
-  --color-surface: var(--palette-primary);
-  --color-border: var(--palette-secondary);
-  --color-text-muted: color-mix(in srgb, var(--palette-secondary) 70%, #fff 30%);
+  /* Typographie, rayons et ombres communs. */
+  --font-title: 'Manrope', sans-serif;
+  --font-body: 'DM Sans', sans-serif;
+  --radius-control: 6px;
+  --radius-card: 10px;
+  --shadow-float: 0 12px 40px color-mix(in srgb, var(--color-primary-dark) 18%, transparent);
 }
-.army-dashboard select { color-scheme: light; }

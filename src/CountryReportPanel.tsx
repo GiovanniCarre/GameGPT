@@ -93,7 +93,7 @@ export function CountryReportPanel({place,game,capital,close,requestMeeting}:{pl
         <div><dt>Charge d’intérêts</dt><dd>{money(e?.accounts.interest??report.stats.interest,currency)} / an</dd></div>
         <div><dt>Population de référence</dt><dd>{population!==undefined?decimal(population,0):'Non renseignée'}</dd></div>
       </dl>
-      {!own&&<p className="country-report-note">Les autres pays évoluent à partir des références historiques dans un modèle simplifié. Accords, sanctions et conflits influencent leur production.</p>}
+      
     </>}
     {relation&&<div className="country-diplomatic-state"><strong>Relation diplomatique : {decimal(relationScore(relation),0)} / 100</strong><small>{relation.trade_agreement?'Accord commercial · ':''}{relation.alliance?'Pacte de défense · ':''}{relation.sanctions?'Sanctions actives':'Échanges autorisés'}</small></div>}
     {!own&&<button className="country-meeting-button" onClick={()=>requestMeeting({code,name:place.name,leader:leader?.name||'Dirigeant'})}><CalendarDays size={16}/>Demander un rendez-vous</button>}
