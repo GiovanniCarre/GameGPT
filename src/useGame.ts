@@ -46,6 +46,8 @@ export function useGame() {
       const response = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
       const result = await readApiJson(response);
       if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : `La commande a échoué (HTTP ${response.status}).`);
+      // L’état renvoyé porte la même étiquette que le sondage : le prochain sondage répond 304 au lieu de tout retélécharger.
+      etag.current=response.headers.get('ETag')||'';
       accept(result as unknown as GameSnapshot);setError(''); return result as unknown as GameSnapshot;
     } catch (e) { setError(e instanceof Error ? e.message : 'La commande a échoué.'); return null; }
     finally { setBusy(false); }

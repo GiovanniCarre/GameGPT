@@ -119,6 +119,7 @@ pub struct Nation {
     #[serde(default)] pub development: crate::development::Development,
     #[serde(default)] pub counterpowers: crate::counterpowers::Counterpowers,
     #[serde(default)] pub alliances: crate::alliances::Alliances,
+    #[serde(default)] pub diplomacy: crate::diplomacy::Diplomacy,
 }
 #[derive(Deserialize)]
 #[serde(tag="action",rename_all="snake_case",deny_unknown_fields)]
@@ -126,6 +127,8 @@ pub enum Action {
     Development {decision:crate::development::Decision},
     Counterpowers {decision:crate::counterpowers::Decision},
     Alliance {decision:crate::alliances::Decision},
+    Deal {target:String,#[serde(default)]give:Vec<crate::diplomacy::Term>,#[serde(default)]ask:Vec<crate::diplomacy::Term>},
+    Summit {id:u64,resolution:u64,vote:String},
     MeetingTerritory {id:u64,region_id:u32,kind:String,amount:f64},
     Meeting {target:String,kind:String,#[serde(default)]subject:String,#[serde(default)]delay:u64},
     MeetingDecision {id:u64,choice:String,delay:Option<u64>},
@@ -176,7 +179,7 @@ impl Nation {
         })).collect();
         let pop=economy.profile.population;
         let demand=(pop/1e6*(economy.gdp()*1e6/pop/10000.).clamp(1.,8.)*1.7).max(0.01);
-        let mut nation=Self {version:1,next_id:1,policy:NationalPolicy::default(),parties,bills:vec![],relations,meetings:vec![],wars:vec![],controls:vec![],offers:vec![],bonds:vec![],events:vec![],demography:Demography{population:pop,birth_rate:11.,death_rate:9.,births:0.,deaths:0.,arrivals:0.,departures:0.,annual_births:pop*0.011,annual_deaths:pop*0.009,annual_arrivals:pop*0.0025,annual_departures:pop*0.001},energy:Energy{capacity:demand*1.03,production:demand*1.03,demand,imports:0.,shortage:0.,price:80.,emissions:demand*0.35*0.45,nuclear_share:30.,renewable_share:35.},popularity:50.,stability:70.,fiscal_reference:None,fiscal_pressure_seen:None,fiscal_support:0.,initial_population:pop,initial_real_gdp:economy.real_gdp,initial_demand:demand,annual_extra_spending:0.,presidency:Presidency::default(),grid:Grid::default(),institutions:Institutions::default(),military:Military::default(),society:Society::default(),political:Political::default(),europe:EuropeanUnion::default(),france_majority_applied:country.code=="FRA",world:crate::world::World::default(),operations:crate::operations::Operations::default(),development:crate::development::Development::default(),counterpowers:crate::counterpowers::Counterpowers::default(),alliances:crate::alliances::Alliances::default()};
+        let mut nation=Self {version:1,next_id:1,policy:NationalPolicy::default(),parties,bills:vec![],relations,meetings:vec![],wars:vec![],controls:vec![],offers:vec![],bonds:vec![],events:vec![],demography:Demography{population:pop,birth_rate:11.,death_rate:9.,births:0.,deaths:0.,arrivals:0.,departures:0.,annual_births:pop*0.011,annual_deaths:pop*0.009,annual_arrivals:pop*0.0025,annual_departures:pop*0.001},energy:Energy{capacity:demand*1.03,production:demand*1.03,demand,imports:0.,shortage:0.,price:80.,emissions:demand*0.35*0.45,nuclear_share:30.,renewable_share:35.},popularity:50.,stability:70.,fiscal_reference:None,fiscal_pressure_seen:None,fiscal_support:0.,initial_population:pop,initial_real_gdp:economy.real_gdp,initial_demand:demand,annual_extra_spending:0.,presidency:Presidency::default(),grid:Grid::default(),institutions:Institutions::default(),military:Military::default(),society:Society::default(),political:Political::default(),europe:EuropeanUnion::default(),france_majority_applied:country.code=="FRA",world:crate::world::World::default(),operations:crate::operations::Operations::default(),development:crate::development::Development::default(),counterpowers:crate::counterpowers::Counterpowers::default(),alliances:crate::alliances::Alliances::default(),diplomacy:crate::diplomacy::Diplomacy::default()};
         nation.log(hour,"scenario","Institutions, relations internationales, démographie et énergie initialisées avec des hypothèses de jeu. Les heures antérieures ne sont pas recalculées.");
         nation.refresh_grid(economy,hour,0.);
         nation.institutions.initialize(hour);
@@ -208,6 +211,8 @@ impl Nation {
         match action {
             Action::Development{decision}=>{let result=self.development.act(decision,hour)?;self.log(hour,"research",result);},
             Action::Counterpowers{decision}=>{let mut state=std::mem::take(&mut self.counterpowers);let result=state.act(self,e,hour,decision);self.counterpowers=state;self.log(hour,"constitution",result?);},
+            Action::Deal{target,give,ask}=>{let text=self.conclude_deal(e,&country.code,target,give,ask,hour)?;self.log(hour,"diplomacy",text);},
+            Action::Summit{id,resolution,vote}=>{let text=self.vote_summit(id,resolution,&vote,hour)?;self.log(hour,"diplomacy",text);},
             Action::Alliance{decision}=>{let mut state=std::mem::take(&mut self.alliances);let result=state.act(self,e,hour,decision);self.alliances=state;self.log(hour,"alliance",result?);},
             Action::MeetingTerritory{id,region_id,kind,amount}=>self.meeting_territory(id,region_id,&kind,amount,e,country,regions,hour)?,
             Action::ResetNotifications=>{for m in &mut self.presidency.inbox{m.status="archived".into();m.followup_hour=None;}for s in &mut self.presidency.signals{s.last_seen=hour;}self.log(hour,"presidency","Toutes les notifications ont été supprimées ; les alertes déjà traitées restent mémorisées pour éviter leur retour immédiat.");},
@@ -290,6 +295,7 @@ impl Nation {
                 self.log(hour,"diplomacy",format!("Aide à {name} : {amount:.1} millions {} comptabilisés en dépenses.",e.profile.currency));
             }
             Action::War{target,region_id}=>{
+                if self.diplomacy.pact(&country.code,&target,hour){return Err("Un pacte de non-agression vous lie à ce pays : attendez son expiration.");}
                 if self.operations.initialized&&(self.operations.fighting(&country.code,&target)||self.operations.campaigns.iter().any(|c|((c.a==country.code&&c.b==target)||(c.b==country.code&&c.a==target))&&c.ended_hour.is_some_and(|h|hour.saturating_sub(h)<720))){return Err("Une guerre existe déjà avec ce pays, ou le traité impose encore trente jours de trêve.");}
                 if self.operations.initialized&&(!self.operations.groups.iter().any(|g|g.country==target)||!self.operations.groups.iter().any(|g|g.country==country.code)){return Err("Le scénario militaire de ce pays ne dispose pas encore d’une armée sur la carte.");}
                 if self.wars.iter().filter(|w|w.active).count()>=6||self.wars.iter().any(|w|w.region_id==region_id&&(w.active||w.started_hour==hour)){return Err("Front déjà ouvert dans cette région, limite de six fronts atteinte ou réouverture pendant la même heure. Avancez le temps avant de rouvrir un front fermé.");}
@@ -542,6 +548,7 @@ impl Nation {
             }
         }
         self.tick_world(e,hour,hours_year);
+        self.tick_summits(e,code,hour);
         self.refresh_operations(e,hour,dt);
         self.refresh_alliances(e,hour,dt);
         self.update_impact(e,hour);
@@ -550,7 +557,7 @@ impl Nation {
     }
     pub fn valid(&self)->bool {
         if !self.fiscal_support.is_finite()||self.fiscal_support.abs()>35.||self.fiscal_reference.is_some_and(|v|!v.is_finite())||self.fiscal_pressure_seen.is_some_and(|v|!v.is_finite()){return false;}
-        self.version==1&&self.policy.validate().is_ok()&&self.grid.valid()&&self.institutions.valid()&&self.military.valid()&&self.society.valid()&&self.political.valid()&&self.europe.valid()&&self.world.valid()&&self.operations.valid()&&self.development.valid()&&self.counterpowers.valid()&&self.alliances.valid()&&self.presidency.valid()&&self.parties.len()==4&&self.parties.iter().map(|p|p.seats).sum::<u32>()>0
+        self.version==1&&self.policy.validate().is_ok()&&self.grid.valid()&&self.institutions.valid()&&self.military.valid()&&self.society.valid()&&self.political.valid()&&self.europe.valid()&&self.world.valid()&&self.operations.valid()&&self.development.valid()&&self.counterpowers.valid()&&self.diplomacy.valid()&&self.alliances.valid()&&self.presidency.valid()&&self.parties.len()==4&&self.parties.iter().map(|p|p.seats).sum::<u32>()>0
             &&[self.demography.population,self.energy.capacity,self.energy.demand,self.initial_population,self.initial_real_gdp].iter().all(|x|x.is_finite()&&*x>0.)
             &&self.bills.iter().all(|b|b.policy.validate().is_ok())
             &&self.relations.iter().all(|r|[r.gdp,r.debt,r.population,r.trust,r.trade,r.security].iter().all(|x|x.is_finite())&&r.gdp>0.&&r.population>0.)

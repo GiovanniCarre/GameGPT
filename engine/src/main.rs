@@ -25,6 +25,7 @@ mod fronts;
 mod military_ai;
 mod country_ai;
 mod world_ai;
+mod diplomacy;
 mod war_reports;mod war_economy;mod spatial;mod provinces;
 use axum::{
     Json, Router,
@@ -85,13 +86,15 @@ fn snapshot(runtime: &Runtime) -> Json<Value> {
     });
     let mut view=json!({ "engine_id": runtime.engine_id, "has_game": runtime.game.country.is_some(), "country": runtime.game.country, "leader":runtime.game.country.as_ref().map(|c|head_of_state(c,runtime.game.nation.as_ref())), "date": runtime.game.date(), "elapsed_hours": runtime.game.elapsed_hours, "running": runtime.game.running, "speed": runtime.game.speed, "revision": runtime.game.revision, "saved": runtime.saved, "saving":runtime.saving||runtime.save_requested,"last_saved_hour":runtime.last_saved_hour, "persistence_error": runtime.persistence_error, "idle_paused": runtime.idle_paused, "economy":economy_view, "nation":runtime.game.nation });
     if let Some(n)=runtime.game.nation.as_ref(){
+        // Mémoire interne anti-répétition des conseillers : inutile à l’interface.
+        if let Some(p)=view["nation"]["presidency"].as_object_mut(){p.remove("signals");}
         if n.counterpowers.regime=="empire"&&!n.counterpowers.country_name.is_empty(){view["country"]["name"]=json!(n.counterpowers.country_name);}
         if let Some(e)=runtime.game.economy.as_ref(){let (min,max)=n.operations.personnel_bounds(n,e,runtime.game.elapsed_hours);view["nation"]["operations"]["personnel_bounds"]=json!({"min":min,"max":max});view["nation"]["operations"]["force_plan_view"]=n.operations.force_plan_view(n,e,runtime.game.elapsed_hours);}
         let player=runtime.game.country.as_ref().map(|c|c.code.as_str()).unwrap_or("");
         let visible=|country:&str|country==player||n.relations.iter().any(|r|r.code==country&&r.alliance)||n.operations.campaigns.iter().any(|c|c.active&&((c.a==player&&c.b==country)||(c.b==player&&c.a==country)));
         if let Some(groups)=view["nation"]["operations"]["groups"].as_array_mut(){for g in groups{
             let on_map=visible(g["country"].as_str().unwrap_or(""));
-            if let Some(history)=g["movement_history"].as_array_mut(){if !on_map{history.clear();}else if history.len()>64{let excess=history.len()-64;history.drain(..excess);}}
+            if let Some(history)=g["movement_history"].as_array_mut(){if !on_map{history.clear();}else if history.len()>24{let excess=history.len()-24;history.drain(..excess);}}
         }}
     }
     Json(view)
@@ -146,10 +149,12 @@ async fn health() -> Json<Value> {
         json!({ "status": "ok", "engine": "GameGPT", "version": env!("CARGO_PKG_VERSION"), "simulation": "hourly_nation" }),
     )
 }
+// Même étiquette pour le sondage et les réponses aux commandes : le client n’a pas à retélécharger l’état qu’il vient de recevoir.
+fn snapshot_tag(runtime:&Runtime)->String{format!("\"{}-{}-{}-{}-{}-{}-{:?}\"",runtime.engine_id,runtime.game.revision,runtime.saved,runtime.idle_paused,runtime.persistence_error.is_some(),runtime.saving || runtime.save_requested,runtime.last_saved_hour)}
 async fn get_game(State(state): State<AppState>,headers:HeaderMap) -> Response {
     let mut runtime = state.runtime.lock().unwrap();
     runtime.last_client = Instant::now();
-    let tag=format!("\"{}-{}-{}-{}-{}-{}-{:?}\"",runtime.engine_id,runtime.game.revision,runtime.saved,runtime.idle_paused,runtime.persistence_error.is_some(),runtime.saving || runtime.save_requested,runtime.last_saved_hour);
+    let tag=snapshot_tag(&runtime);
     if headers.get("if-none-match").and_then(|v|v.to_str().ok())==Some(tag.as_str()){return (StatusCode::NOT_MODIFIED,[("etag",tag)]).into_response();}
     if let Some((key,body))=&runtime.snapshot_cache{if key==&tag{return ([("content-type","application/json".to_owned()),("etag",tag)],body.clone()).into_response();}}
     // La vue JSON est déjà une copie indépendante : inutile de cloner toute la partie avant.
@@ -305,7 +310,19 @@ async fn economic_policy(
     r.saved=false;
     Ok(snapshot(&r))
 }
-async fn national_action(State(state):State<AppState>,Json(action):Json<Action>)->ApiResult {
+#[derive(Deserialize)]
+struct DealRequest{target:String,#[serde(default)]give:Vec<diplomacy::Term>,#[serde(default)]ask:Vec<diplomacy::Term>}
+// Estimation sans effet : le joueur voit la réaction probable avant d’envoyer sa proposition.
+async fn deal_preview(State(state):State<AppState>,Json(request):Json<DealRequest>)->ApiResult {
+    let r=state.runtime.lock().unwrap();
+    let hour=r.game.elapsed_hours;
+    let country=r.game.country.as_ref().ok_or_else(||error(StatusCode::CONFLICT,"Choisissez d’abord un pays."))?;
+    let economy=r.game.economy.as_ref().ok_or_else(||error(StatusCode::CONFLICT,"Économie indisponible."))?;
+    let nation=r.game.nation.as_ref().ok_or_else(||error(StatusCode::CONFLICT,"Institutions indisponibles."))?;
+    let preview=nation.evaluate_deal(economy,&country.code,&request.target,&request.give,&request.ask,hour).map_err(|m|error(StatusCode::BAD_REQUEST,m))?;
+    Ok(Json(json!(preview)))
+}
+async fn national_action(State(state):State<AppState>,Json(action):Json<Action>)->Result<Response,(StatusCode,Json<Value>)> {
     let mut r=state.runtime.lock().unwrap();
     let hour=r.game.elapsed_hours;
     let Game {country,economy,nation,..}=&mut r.game;
@@ -313,7 +330,11 @@ async fn national_action(State(state):State<AppState>,Json(action):Json<Action>)
     let economy=economy.as_mut().ok_or_else(||error(StatusCode::CONFLICT,"Économie indisponible."))?;
     nation.as_mut().ok_or_else(||error(StatusCode::CONFLICT,"Institutions indisponibles."))?
         .act(action,economy,country,&state.regions,hour).map_err(|m|error(StatusCode::BAD_REQUEST,m))?;
-    r.game.revision+=1;r.last_client=Instant::now();r.saved=false;Ok(snapshot(&r))
+    r.game.revision+=1;r.last_client=Instant::now();r.saved=false;
+    let tag=snapshot_tag(&r);let view=snapshot(&r).0;drop(r);
+    let body=Bytes::from(serde_json::to_vec(&view).expect("JSON snapshot serialization"));
+    state.runtime.lock().unwrap().snapshot_cache=Some((tag.clone(),body.clone()));
+    Ok(([("content-type","application/json".to_owned()),("etag",tag)],body).into_response())
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -587,6 +608,7 @@ async fn main() {
         .route("/api/economy/policy", post(economic_policy))
         .route("/api/economy/preview", post(economic_preview))
         .route("/api/nation/action",post(national_action))
+        .route("/api/nation/deal-preview",post(deal_preview))
         .with_state(state);
     let address = std::env::var("GAMEGPT_BIND").unwrap_or_else(|_| "127.0.0.1:8081".into());
     let listener = tokio::net::TcpListener::bind(&address)

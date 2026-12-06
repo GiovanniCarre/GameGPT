@@ -1,10 +1,21 @@
 import { Pause, Play, SkipForward, ChevronDown,Save,Volume2,VolumeX } from 'lucide-react';
 import {useEffect,useState} from 'react';
-import {onSoundSettings,playSound,setSoundSettings,soundSettings} from './sound';
+import {categoryLabels,onSoundSettings,playSound,setSoundSettings,soundSettings,type SoundCategory} from './sound';
 function SoundToggle(){
   const [settings,setSettings]=useState(soundSettings());
+  const [open,setOpen]=useState(false);
   useEffect(()=>onSoundSettings(()=>setSettings(soundSettings())),[]);
-  return <button className="save-game-button sound-toggle" aria-pressed={!settings.muted} aria-label={settings.muted?'Activer les bruitages':'Couper les bruitages'} title={settings.muted?'Bruitages coupés · cliquer pour les activer':'Bruitages actifs · cliquer pour les couper'} onClick={()=>{const muted=!settings.muted;setSoundSettings({muted});if(!muted)setTimeout(()=>playSound('notify'),50);}}>{settings.muted?<VolumeX size={15}/>:<Volume2 size={15}/>}</button>;
+  return <div className="sound-menu" onMouseLeave={()=>setOpen(false)}>
+    <button className="save-game-button sound-toggle" aria-expanded={open} aria-label="Réglages du son" title="Son et musique · S pour couper" onClick={()=>setOpen(v=>!v)}>{settings.muted?<VolumeX size={15}/>:<Volume2 size={15}/>}</button>
+    {open&&<div className="sound-panel" role="dialog" aria-label="Réglages du son">
+      <label className="sound-row"><input type="checkbox" checked={!settings.muted} onChange={event=>{setSoundSettings({muted:!event.target.checked});if(event.target.checked)setTimeout(()=>playSound('notify'),50);}}/>Son activé</label>
+      <label className="sound-slider">Bruitages<input type="range" min={0} max={1} step={.05} value={settings.volume} disabled={settings.muted} onChange={event=>setSoundSettings({volume:Number(event.target.value)})} onPointerUp={()=>playSound('notify')}/></label>
+      <fieldset disabled={settings.muted}>{(Object.keys(categoryLabels) as SoundCategory[]).map(category=><label key={category} className="sound-row"><input type="checkbox" checked={settings.categories[category]} onChange={event=>setSoundSettings({categories:{...settings.categories,[category]:event.target.checked}})}/>{categoryLabels[category]}</label>)}</fieldset>
+      <label className="sound-row"><input type="checkbox" checked={settings.music} disabled={settings.muted} onChange={event=>setSoundSettings({music:event.target.checked})}/>Musique d’ambiance</label>
+      <label className="sound-slider">Musique<input type="range" min={0} max={1} step={.05} value={settings.musicVolume} disabled={settings.muted||!settings.music} onChange={event=>setSoundSettings({musicVolume:Number(event.target.value)})}/></label>
+      <small>La musique devient plus sombre en temps de guerre.</small>
+    </div>}
+  </div>;
 }
 import { speeds, type GameSnapshot } from './useGame';
 import {countryFlag} from './countryFlag';

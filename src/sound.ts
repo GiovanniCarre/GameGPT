@@ -1,9 +1,15 @@
 // Bruitages synthétisés à la volée (Web Audio) : aucun fichier audio à charger ni à licencier.
 export type SoundName='explosion'|'gunfire'|'bombardment'|'launch'|'war'|'peace'|'triumph'|'defeat'|'unrest'|'production'|'notify'|'alert';
 
+export type SoundCategory='combat'|'diplomacy'|'society'|'interface';
+export const categoryLabels:Record<SoundCategory,string>={combat:'Combats',diplomacy:'Guerre et paix',society:'Société et production',interface:'Notifications'};
+const categoryOf:Record<SoundName,SoundCategory>={explosion:'combat',gunfire:'combat',bombardment:'combat',launch:'combat',war:'diplomacy',peace:'diplomacy',triumph:'diplomacy',defeat:'diplomacy',unrest:'society',production:'society',notify:'interface',alert:'interface'};
 const STORAGE='gamegpt-sound';
-type Settings={muted:boolean;volume:number};
-const read=():Settings=>{try{const v=JSON.parse(localStorage.getItem(STORAGE)||'{}');return {muted:!!v.muted,volume:typeof v.volume==='number'?Math.max(0,Math.min(1,v.volume)):.6};}catch{return {muted:false,volume:.6};}};
+export type Settings={muted:boolean;volume:number;categories:Record<SoundCategory,boolean>;music:boolean;musicVolume:number};
+const unit=(v:unknown,fallback:number)=>typeof v==='number'&&Number.isFinite(v)?Math.max(0,Math.min(1,v)):fallback;
+const read=():Settings=>{let v:Partial<Settings>={};try{v=JSON.parse(localStorage.getItem(STORAGE)||'{}');}catch{/* réglages illisibles */}
+  const c=v.categories||{} as Partial<Record<SoundCategory,boolean>>;
+  return {muted:!!v.muted,volume:unit(v.volume,.6),categories:{combat:c.combat!==false,diplomacy:c.diplomacy!==false,society:c.society!==false,interface:c.interface!==false},music:v.music!==false,musicVolume:unit(v.musicVolume,.35)};};
 let settings=read();
 const listeners=new Set<()=>void>();
 export const soundSettings=()=>settings;
@@ -11,6 +17,7 @@ export function setSoundSettings(next:Partial<Settings>){
   settings={...settings,...next};
   try{localStorage.setItem(STORAGE,JSON.stringify(settings));}catch{/* stockage indisponible */}
   if(master&&ctx)master.gain.setTargetAtTime(settings.muted?0:settings.volume,ctx.currentTime,.05);
+  updateMusic();
   listeners.forEach(l=>l());
 }
 export const onSoundSettings=(listener:()=>void)=>{listeners.add(listener);return()=>{listeners.delete(listener);};};
@@ -28,7 +35,7 @@ function audio(){
   return ctx;
 }
 // Les navigateurs n’autorisent le son qu’après un geste de l’utilisateur.
-if(typeof window!=='undefined'){const unlock=()=>{audio()?.resume();};window.addEventListener('pointerdown',unlock,{passive:true});window.addEventListener('keydown',unlock);}
+if(typeof window!=='undefined'){const unlock=()=>{void audio()?.resume().then(updateMusic);};window.addEventListener('pointerdown',unlock,{passive:true});window.addEventListener('keydown',unlock);}
 
 function envelope(c:AudioContext,t:number,peak:number,attack:number,decay:number,out:AudioNode){
   const g=c.createGain();g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(Math.max(.0002,peak),t+attack);g.gain.exponentialRampToValueAtTime(.0001,t+attack+decay);g.connect(out);return g;
@@ -77,7 +84,7 @@ const last=new Map<SoundName,number>();
 let recent:number[]=[];
 
 export function playSound(name:SoundName,volume=1){
-  if(settings.muted||settings.volume<=0)return;
+  if(settings.muted||settings.volume<=0||!settings.categories[categoryOf[name]])return;
   const c=audio();if(!c||!master||c.state!=='running')return;
   const now=performance.now();
   if(now-(last.get(name)??-Infinity)<cooldown[name])return;
@@ -86,4 +93,34 @@ export function playSound(name:SoundName,volume=1){
   const out=c.createGain();out.gain.value=volume;out.connect(master);
   recipes[name](c,out,c.currentTime+.02);
   setTimeout(()=>out.disconnect(),6000);
+}
+
+// Musique d’ambiance générative : nappes lentes, majeures en paix, mineures et rythmées en guerre.
+export type MusicMood='peace'|'war';
+const progressions:Record<MusicMood,number[][]>={
+  peace:[[130.8,196,261.6,329.6],[110,164.8,220,261.6],[87.3,174.6,220,261.6],[98,146.8,196,246.9]],
+  war:[[73.4,146.8,174.6,220],[58.3,116.5,146.8,174.6],[49,98,146.8,196],[55,110,138.6,164.8]],
+};
+let mood:MusicMood='peace',musicBus:GainNode|null=null,musicTimer:ReturnType<typeof setTimeout>|null=null,step=0,wanted=false;
+export function setMusicMood(next:MusicMood){mood=next;}
+export function setMusicActive(active:boolean){wanted=active;updateMusic();}
+function musicBar(){
+  const c=ctx;if(!c||!musicBus||c.state!=='running')return;
+  const t=c.currentTime+.05,chord=progressions[mood][step%4],bar=mood==='war'?6:8;step++;
+  chord.forEach((freq,i)=>{
+    const osc=c.createOscillator();osc.type=i===0?'sine':'triangle';osc.frequency.value=freq;osc.detune.value=(i-1.5)*4;
+    const f=c.createBiquadFilter();f.type='lowpass';f.frequency.value=mood==='war'?700:1100;
+    const g=c.createGain();g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(.09/(i?1.6:1),t+bar*.35);g.gain.linearRampToValueAtTime(.0001,t+bar+1.5);
+    osc.connect(f);f.connect(g);g.connect(musicBus!);osc.start(t);osc.stop(t+bar+1.6);
+  });
+  if(mood==='war')for(let beat=0;beat<bar;beat+=1.5){const at=t+beat,osc=c.createOscillator(),g=c.createGain();osc.frequency.setValueAtTime(70,at);osc.frequency.exponentialRampToValueAtTime(40,at+.3);g.gain.setValueAtTime(.0001,at);g.gain.exponentialRampToValueAtTime(beat%3?.07:.12,at+.01);g.gain.exponentialRampToValueAtTime(.0001,at+.4);osc.connect(g);g.connect(musicBus!);osc.start(at);osc.stop(at+.45);}
+  else{const bell=chord[3]*2,at=t+bar*.5,osc=c.createOscillator(),g=c.createGain();osc.frequency.value=bell;g.gain.setValueAtTime(.0001,at);g.gain.exponentialRampToValueAtTime(.025,at+.02);g.gain.exponentialRampToValueAtTime(.0001,at+3);osc.connect(g);g.connect(musicBus!);osc.start(at);osc.stop(at+3.1);}
+}
+function updateMusic(){
+  const play=wanted&&settings.music&&!settings.muted&&settings.musicVolume>0;
+  if(!play){if(musicTimer){clearTimeout(musicTimer);musicTimer=null;}if(musicBus&&ctx)musicBus.gain.setTargetAtTime(0,ctx.currentTime,.4);return;}
+  const c=audio();if(!c||!master||c.state!=='running')return;
+  if(!musicBus){musicBus=c.createGain();musicBus.gain.value=0;musicBus.connect(master);}
+  musicBus.gain.setTargetAtTime(settings.musicVolume,c.currentTime,.8);
+  if(!musicTimer){const loop=()=>{musicBar();musicTimer=setTimeout(loop,(mood==='war'?6:8)*1000);};loop();}
 }

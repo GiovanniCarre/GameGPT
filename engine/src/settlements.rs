@@ -102,6 +102,15 @@ impl Operations{
         let id=self.id();let mut treaty=Treaty{id,result:None,army_limit:None,restriction_until:None,a:c.a,b:c.b,proposer:target.into(),terms:"reparations".into(),region_ids:vec![],claims:vec![],amount:e.gdp()*0.03,proposed_hour:hour,answer_hour:hour,status:"accepted".into(),reason:"Votre reddition met fin à la guerre ; indemnité de 3 % de votre PIB.".into()};
         treaty.result=Some(self.apply_treaty(n,e,&treaty,hour));if self.treaties.len()>=80{self.treaties.remove(0);}self.treaties.push(treaty);n.popularity=(n.popularity-8.).max(0.);Ok("Reddition enregistrée : combats arrêtés, occupation restituée et indemnité comptabilisée. Votre mandat continue.".into())
     }
+    /// Cessez-le-feu imposé par une résolution de sommet entre deux pays tiers.
+    pub(crate) fn summit_ceasefire(&mut self,n:&mut Nation,e:&mut Economy,a:&str,b:&str,hour:u64){
+        if !self.fighting(a,b){return;}
+        let id=self.id();
+        let mut t=Treaty{id,result:None,army_limit:None,restriction_until:None,a:a.into(),b:b.into(),proposer:a.into(),terms:"ceasefire".into(),region_ids:vec![],claims:vec![],amount:0.,proposed_hour:hour,answer_hour:hour,status:"accepted".into(),reason:"Cessez-le-feu imposé par une résolution adoptée en sommet international.".into()};
+        t.result=Some(self.apply_treaty(n,e,&t,hour));
+        n.world.record(hour,a,Some(b),"peace",format!("{a} et {b} acceptent le cessez-le-feu voté au sommet international."));
+        self.treaties.push(t);
+    }
     fn apply_treaty(&mut self,n:&mut Nation,e:&mut Economy,t:&Treaty,hour:u64)->crate::war_reports::PeaceResult{
         let population_before=self.peace_population(t,n,e);
         let player_campaign=if t.a==e.profile.code||t.b==e.profile.code{

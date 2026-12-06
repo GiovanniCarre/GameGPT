@@ -6,6 +6,7 @@ import type { FeatureCollection } from 'geojson';
 import type {Campaign,CityBattle,Operations,MilitaryEntity,Point,TacticalOrder} from './operations';
 import {branches,operationStatus,symbols,troopCount} from './operations';
 import {countryFlag} from './countryFlag';
+import {blocColors} from './blocs';
 import {routeGeometry,UnitMotion} from './unitMotion';
 import {StrikeMotion} from './strikeMotion';
 import type { Kind, Place } from './geography';
@@ -14,9 +15,9 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 ml.setWorkerUrl(`${workerUrl}?v=6.13.0`);
 export type MapMode = 'political' | 'regions' | 'population' | 'military' | 'detail' | 'economic' | 'diplomatic';
 export const mapTitles: Record<MapMode, string> = { political: 'Classique', regions: 'Provinces', population: 'Population', military:'Militaire', detail: 'Détaillée',economic:'Économique',diplomatic:'Diplomatique' };
-export type MapCountryState={code:string;income:number;debt:number;growth:number;unemployment:number;trust:number;alliance:boolean;trade:boolean;war:boolean;europe:boolean};
+export type MapCountryState={code:string;income:number;debt:number;growth:number;unemployment:number;trust:number;alliance:boolean;trade:boolean;war:boolean;europe:boolean;bloc:number};
 export type AtlasData = Record<Kind, FeatureCollection>;
-export type WorldMapHandle = { focus: (place: Place) => void; world: () => void; zoom: (delta: number) => void };
+export type WorldMapHandle = { focus: (place: Place) => void; world: () => void; zoom: (delta: number) => void; flyTo: (point: [number, number], zoom?: number) => void };
 type Props = { data: AtlasData; mode: MapMode; level: Kind; regionsVisible: boolean; citiesVisible: boolean; selected: Place | null; playerCode: string | null; onSelect: (place: Place) => void; onInspectCountry: (place: Place,point?:{x:number;y:number}) => void; onView: (view: { lat: number; lng: number; zoom: number }) => void; onReady: () => void; onDetailStatus: (value: string) => void;operations?:Operations;selectedEntity?:MilitaryEntity|null;commandGroup?:number|null;visibleBranches?:string[];foreignForces?:boolean;running?:boolean;onEntitySelect?:(entity:MilitaryEntity)=>void;onTacticalOrder?:(order:TacticalOrder)=>void;onDeselect?:()=>void;revolts?:import('./statecraft').Revolt[];allies?:string[];onRevoltInspect?:()=>void;onWarInspect?:(campaign:number)=>void };
 // Teintes sourdes mais nettement distinctes : deux pays voisins se lisent comme deux propriétaires.
 const palette = ['#7fa28c', '#a9b479', '#7f9fb8', '#c3a274', '#b38a8a', '#9a8fb5', '#6fa7a5', '#c9b88a', '#8b9a6b', '#b7957a'];
@@ -78,6 +79,7 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
     },
     world() { map.current?.fitBounds([[-180,-60],[180,84]], { padding: 35, duration: 900 }); },
     zoom(delta) { const m = map.current; if (m) m.zoomTo(m.getZoom() + delta); },
+    flyTo(point, zoom = 6) { map.current?.flyTo({ center: point, zoom: Math.max(zoom, map.current.getZoom()), duration: 900 }); },
   }), []);
   useEffect(() => {
     if (!container.current) return;
@@ -344,7 +346,8 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
     if(props.mode==='diplomatic'){
       const theme=props.diplomaticMetric||'trust';
       const ramp=theme==='trust'?['interpolate',['linear'],['coalesce',['feature-state','trust'],0],-100,'#b56651',0,'#aab09a',100,'#60ac94']:['case',['coalesce',['feature-state',theme],false],theme==='europe'?'#598bcc':'#60ac94','#949d90'];
-      m.setPaintProperty('country-fill','fill-color',expression(['case',['coalesce',['feature-state','war'],false],'#cb5d51',['coalesce',['feature-state','available'],false],ramp,'#718184']));
+      if(theme==='blocs')m.setPaintProperty('country-fill','fill-color',expression(['match',['coalesce',['feature-state','bloc'],-1],...blocColors.flatMap((c,i)=>[i,c]),'#6f7b80']));
+      else m.setPaintProperty('country-fill','fill-color',expression(['case',['coalesce',['feature-state','war'],false],'#cb5d51',['coalesce',['feature-state','available'],false],ramp,'#718184']));
     }
     m.setPaintProperty('region-fill','fill-opacity', props.mode === 'regions' ? expression(['case',regularRegions,.85,0]) : 0);
     m.setPaintProperty('region-fill','fill-color',colors);
@@ -365,7 +368,7 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
     m.setPaintProperty('city-label','text-color', detailed ? '#243b47' : '#f5f5dd');
     m.setPaintProperty('city-label','text-halo-color', detailed ? '#f7f7ed' : '#334b4d');
   }, [loaded, remoteLoaded, props.mode, props.regionsVisible, props.citiesVisible,props.economicMetric,props.diplomaticMetric,props.operations?.initialized,props.data.regions,props.data.cities]);
-  useEffect(()=>{const m=map.current;if(!loaded||!m)return;const entries=new Map((props.countryStates||[]).map(s=>[s.code,s]));for(const country of props.data.countries.features){const id=country.properties?.id;if(id==null)continue;const state=entries.get(String(country.properties?.ADM0_A3));m.setFeatureState({source:'countries',id},state?{...state,available:true}:{available:false,war:false,trust:0,alliance:false,trade:false,europe:false});}},[loaded,props.data,props.countryStates]);
+  useEffect(()=>{const m=map.current;if(!loaded||!m)return;const entries=new Map((props.countryStates||[]).map(s=>[s.code,s]));for(const country of props.data.countries.features){const id=country.properties?.id;if(id==null)continue;const state=entries.get(String(country.properties?.ADM0_A3));m.setFeatureState({source:'countries',id},state?{...state,available:true}:{available:false,war:false,trust:0,alliance:false,trade:false,europe:false,bloc:-1});}},[loaded,props.data,props.countryStates]);
   useEffect(()=>{
     const m=map.current;if(!loaded||!m)return;
     const regionIndex=new Map(props.data.regions.features.map(f=>[Number(f.properties?.id),f] as const));

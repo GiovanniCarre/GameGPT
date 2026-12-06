@@ -163,7 +163,7 @@ impl Operations{
             let military=n.world.governments.iter().any(|g|g.code==r.code&&g.strategy=="military");
             let common_union=n.europe.members.iter().any(|m|m.code==*player)&&n.europe.members.iter().any(|m|m.code==r.code);
             let truce=self.campaigns.iter().any(|c|((c.a==*player&&c.b==r.code)||(c.b==*player&&c.a==r.code))&&c.ended_hour.is_some_and(|h|hour.saturating_sub(h)<4320));
-            if r.score()>=-65.||(!military&&!grievance)||r.alliance||common_union||truce||r.debt/r.gdp>1.3||self.bankrupt(&r.code)||self.vassals.iter().any(|(v,_)|v==&r.code)||self.campaigns.iter().any(|c|c.active&&(c.a==r.code||c.b==r.code)){continue;}
+            if n.diplomacy.pact(player,&r.code,hour)||r.score()>=-65.||(!military&&!grievance)||r.alliance||common_union||truce||r.debt/r.gdp>1.3||self.bankrupt(&r.code)||self.vassals.iter().any(|(v,_)|v==&r.code)||self.campaigns.iter().any(|c|c.active&&(c.a==r.code||c.b==r.code)){continue;}
             let strength=self.ready_power(&r.code,n,e,hour);let ratio=strength/defense.max(1.);if strength<1000.||ratio<1.2{continue;}
             if crate::world::seed(&format!("player-opportunity:{}:{}",r.code,hour/720))%100>=25{continue;}
             let base=self.bases.iter().filter(|b|b.country==*player&&b.health>0.&&n.controls.iter().find(|v|v.region_id==b.region_id).is_none_or(|v|v.owner==*player)).filter_map(|b|{
