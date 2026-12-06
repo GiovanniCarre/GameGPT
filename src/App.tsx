@@ -1,6 +1,7 @@
 import {PeaceNegotiation} from './PeaceNegotiation';
 import {nationalAtlas} from './territoryAtlas';
 import {WarReport,liveWarBriefing} from './WarReport';
+import {useGameSounds} from './useGameSounds';
 import {StrategicPanel} from './StrategicPanel';
 import {AlliancesPanel} from './AlliancesPanel';
 import {CountryActions,CountryActionDialog,type CountryContext,type CountryAction} from './CountryActions';
@@ -79,6 +80,7 @@ export default function App() {
   const [diplomaticMetric,setDiplomaticMetric]=useState('trust');
   const [searchOpen,setSearchOpen]=useState(false);
   const { game, error: gameError, busy, control, newGame,enact,act } = useGame();
+  useGameSounds(game);
   const mapWarning=gameError||game?.persistence_error||'';
   useEffect(()=>{
     setDismissedWarning('');

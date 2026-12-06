@@ -1,4 +1,11 @@
-import { Pause, Play, SkipForward, ChevronDown,Save } from 'lucide-react';
+import { Pause, Play, SkipForward, ChevronDown,Save,Volume2,VolumeX } from 'lucide-react';
+import {useEffect,useState} from 'react';
+import {onSoundSettings,playSound,setSoundSettings,soundSettings} from './sound';
+function SoundToggle(){
+  const [settings,setSettings]=useState(soundSettings());
+  useEffect(()=>onSoundSettings(()=>setSettings(soundSettings())),[]);
+  return <button className="save-game-button sound-toggle" aria-pressed={!settings.muted} aria-label={settings.muted?'Activer les bruitages':'Couper les bruitages'} title={settings.muted?'Bruitages coupés · cliquer pour les activer':'Bruitages actifs · cliquer pour les couper'} onClick={()=>{const muted=!settings.muted;setSoundSettings({muted});if(!muted)setTimeout(()=>playSound('notify'),50);}}>{settings.muted?<VolumeX size={15}/>:<Volume2 size={15}/>}</button>;
+}
 import { speeds, type GameSnapshot } from './useGame';
 import {countryFlag} from './countryFlag';
 export function GameControls({ game, busy, control, menu }: { game: GameSnapshot | null; busy: boolean; control: (action: string, speed?: number) => unknown; menu: () => void }) {
@@ -10,5 +17,6 @@ export function GameControls({ game, busy, control, menu }: { game: GameSnapshot
     <div className="game-calendar" title="Temps mondial du jeu · UTC"><strong>{new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(date)}</strong><span><b>{String(date.getUTCHours()).padStart(2, '0')}:00</b><i className={game?.running ? 'clock-running' : ''}/>{ended ? 'Mandat terminé' : game?.running ? 'En cours' : 'En pause'}</span></div>
     <div className="time-controls"><button className="play-button" aria-label={game?.running ? 'Mettre en pause' : 'Reprendre le temps'} disabled={!game?.has_game || busy || ended} onClick={() => control(game?.running ? 'pause' : 'resume')}>{game?.running ? <Pause size={18}/> : <Play size={18}/>}</button><button aria-label="Avancer d’une heure" title="Avancer d’une heure, en pause" disabled={!game?.has_game || game.running || busy || ended} onClick={() => control('step')}><SkipForward size={16}/><span>+1 h</span></button><div className="speed-controls">{speeds.map(speed => <button aria-label={`Vitesse ×${speed}`} key={speed} className={game?.speed === speed ? 'active' : ''} disabled={!game?.has_game || busy || ended} title={`${speed} heure${speed > 1 ? 's' : ''} de jeu par seconde`} onClick={() => control('speed', speed)}>×{speed}</button>)}</div></div>
     <button className="save-game-button" disabled={!game?.has_game||busy||game.saving} onClick={()=>control('save')} title={game?.persistence_error||`${lastSaved} · Automatique tous les 14 jours de jeu · Cliquer pour sauvegarder maintenant`}><Save size={15}/><span>{game?.saving?'Sauvegarde…':game?.persistence_error?'Réessayer':game?.saved?'Enregistré':game?.last_saved_hour!=null?'Auto':'Sauvegarder'}</span></button>
+    <SoundToggle/>
   </div>;
 }
