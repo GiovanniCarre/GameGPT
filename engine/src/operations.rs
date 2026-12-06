@@ -40,7 +40,7 @@ pub struct City{pub id:u64,#[serde(default)]pub place_id:u64,pub country:String,
 #[derive(Clone,Serialize,Deserialize)]
 pub struct Arsenal{pub country:String,pub missiles:u32,pub interceptors:u32,#[serde(default)]pub unified_stock:bool}
 #[derive(Clone,Serialize,Deserialize)]
-pub struct Campaign{pub id:u64,pub a:String,pub b:String,pub region_id:u32,pub region_name:String,pub objective:Point,pub started_hour:u64,pub ended_hour:Option<u64>,pub score:f64,pub losses_a:f64,pub losses_b:f64,pub civilians:f64,pub active:bool,pub status:String,pub source:String,pub occupied:Vec<u32>,pub capitulated:Option<String>,#[serde(default)]pub last_report_hour:Option<u64>,#[serde(default)]pub report_losses_a:f64,#[serde(default)]pub report_losses_b:f64,#[serde(default)]pub report_civilians:f64,#[serde(default)]pub front_regions:Vec<u32>,#[serde(default)]pub war_data:crate::war_reports::WarData}
+pub struct Campaign{pub id:u64,pub a:String,pub b:String,pub region_id:u32,pub region_name:String,pub objective:Point,pub started_hour:u64,pub ended_hour:Option<u64>,pub score:f64,pub losses_a:f64,pub losses_b:f64,pub civilians:f64,pub active:bool,pub status:String,pub source:String,pub occupied:Vec<u32>,pub capitulated:Option<String>,#[serde(default)]pub last_report_hour:Option<u64>,#[serde(default)]pub report_losses_a:f64,#[serde(default)]pub report_losses_b:f64,#[serde(default)]pub report_civilians:f64,#[serde(default)]pub front_regions:Vec<u32>,#[serde(default)]pub war_data:crate::war_reports::WarData,#[serde(default)]pub first_action:Option<Point>}
 #[derive(Clone,Serialize,Deserialize)]
 pub struct Mission{pub id:u64,pub actor:String,pub group:u64,pub target_kind:String,pub target_id:u64,pub target_country:String,#[serde(default)]pub origin:Option<Point>,pub position:Point,pub quantity:u32,pub execute_hour:u64,pub status:String,pub intercepted:u32,pub killed:f64,pub civilians:f64}
 #[derive(Clone,Serialize,Deserialize)]
@@ -64,6 +64,8 @@ pub enum Decision{ForceObjectives{personnel:u32,targets:Vec<crate::force_plan::F
 pub fn branch_label(branch:&str)->&str{match branch{"infantry"=>"Soldats","armor"=>"Blindés","air"=>"Aviation","navy"=>"Flotte","missile"=>"Lance-missiles",_=>"Défense antimissile"}}
 impl Operations{
     pub(crate) fn id(&mut self)->u64{let id=self.next_id.max(1);self.next_id=id+1;id}
+    /// Lieu du premier affrontement réel d’une guerre (combat, siège, frappe) : la bulle de guerre s’y affiche.
+    pub(crate) fn mark_first_action(&mut self,campaign:u64,position:Point){if let Some(c)=self.campaigns.iter_mut().find(|c|c.id==campaign&&c.first_action.is_none()){c.first_action=Some(position);}}
     pub(crate) fn report(&mut self,hour:u64,campaign:Option<u64>,country:&str,text:String){let id=self.id();self.reports.push(Report{id,hour,campaign,country:country.into(),text,briefing:None});if self.reports.len()>160{self.reports.remove(0);}}
     pub fn personnel(&self,code:&str)->f64{self.groups.iter().filter(|g|g.country==code&&g.status!="destroyed").map(|g|g.personnel).sum()}
     pub fn fighting(&self,a:&str,b:&str)->bool{self.campaigns.iter().any(|c|c.active&&((c.a==a&&c.b==b)||(c.a==b&&c.b==a)))}

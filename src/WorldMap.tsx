@@ -3,7 +3,7 @@ import { forwardRef, memo, useEffect, useImperativeHandle, useRef, useState } fr
 import * as ml from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { FeatureCollection } from 'geojson';
-import type {Operations,MilitaryEntity,Point,TacticalOrder} from './operations';
+import type {Campaign,Operations,MilitaryEntity,Point,TacticalOrder} from './operations';
 import {operationStatus,symbols,troopCount} from './operations';
 import {routeGeometry,UnitMotion} from './unitMotion';
 import {StrikeMotion} from './strikeMotion';
@@ -473,7 +473,10 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
       if(draw(now)&&!document.hidden)frame=requestAnimationFrame(animate);
       document.addEventListener('visibilitychange',visibility);
     }
-    (m.getSource('war-summaries') as ml.GeoJSONSource).setData({type:'FeatureCollection',features:o.campaigns.filter(c=>c.active&&(c.a===props.playerCode||c.b===props.playerCode)).map(c=>({type:'Feature' as const,geometry:{type:'Point' as const,coordinates:c.objective},properties:{campaign:c.id,label:`⚔ ${name(c.a)} / ${name(c.b)}`}}))});
+    // La bulle apparaît au premier affrontement réel (combat, siège, frappe), pas sur l’objectif théorique.
+    // Anciennes sauvegardes : à défaut, la première bataille urbaine de la guerre.
+    const firstAction=(c:Campaign)=>c.first_action??(o.battles||[]).filter(b=>b.campaign===c.id).sort((a,b)=>a.started_hour-b.started_hour||a.id-b.id)[0]?.position;
+    (m.getSource('war-summaries') as ml.GeoJSONSource).setData({type:'FeatureCollection',features:o.campaigns.filter(c=>c.active&&(c.a===props.playerCode||c.b===props.playerCode)).flatMap(c=>{const position=firstAction(c);return position?[{type:'Feature' as const,geometry:{type:'Point' as const,coordinates:position},properties:{campaign:c.id,label:`⚔ ${name(c.a)} / ${name(c.b)}`}}]:[];})});
     (m.getSource('city-battles') as ml.GeoJSONSource).setData({type:'FeatureCollection',features:(o.battles||[]).filter(b=>b.status==='active').map(b=>{const progress=Math.max(0,Math.min(100,Math.round(b.siege_hours/24*100)));return {type:'Feature' as const,geometry:{type:'Point' as const,coordinates:b.position},properties:{progress_step:Math.round(progress/5)*5,label:`⚔ ${b.name} · ${troopCount(b.attackers)} / ${troopCount(b.defenders)} · ${b.capture_hours==null?'assaut bloqué':`assaut ${progress} %`}`}};})});
     const regionIndex=new Map(props.data.regions.features.map(f=>[Number(f.properties?.id),f] as const));
     const fronts:FeatureCollection['features']=o.campaigns.filter(c=>c.active).flatMap(c=>[...new Set([...(c.front_regions||[]),...c.occupied])].flatMap(id=>{
