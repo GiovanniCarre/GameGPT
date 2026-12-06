@@ -152,6 +152,18 @@ pub enum Action {
 fn hash(s:&str)->u64 { s.bytes().fold(0u64,|a,b|a.wrapping_mul(31).wrapping_add(u64::from(b))) }
 fn status_label(value:&str)->&str {match value {"accepted"=>"accepté","refused"=>"refusé","postponed"=>"reporté","repaid"=>"remboursée","refinanced"=>"refinancée",_=>value}}
 impl Nation {
+    // Approximate a conflict's scale from the opponent's economy relative to ours.
+    pub(crate) fn opponent_war_weight(&self,e:&Economy,target:&str)->f64{
+        let Some(r)=self.relations.iter().find(|r|r.code==target)else{return 0.1;};
+        let foreign_gdp=if r.currency==e.profile.currency{r.gdp}else if r.currency=="EUR"{r.gdp*1.1}else if e.profile.currency=="EUR"{r.gdp/1.1}else{r.gdp};
+        (foreign_gdp/e.gdp().max(1.)).clamp(0.,1.).sqrt().clamp(0.05,1.)
+    }
+    fn war_pressure(&self,e:&Economy)->f64{
+        let code=&e.profile.code;let mut opponents=std::collections::HashSet::<String>::new();
+        for c in self.operations.campaigns.iter().filter(|c|c.active&&(c.a==*code||c.b==*code)){opponents.insert(if c.a==*code{c.b.clone()}else{c.a.clone()});}
+        for w in self.wars.iter().filter(|w|w.active){opponents.insert(w.target.clone());}
+        opponents.iter().map(|target|self.opponent_war_weight(e,target)).sum::<f64>().min(2.)
+    }
     pub fn new(country:&Country, economy:&Economy, countries:&[Country], profiles:&[Profile], hour:u64)->Self {
         let seats=if country.code=="FRA" {577} else {300};
         let specs=[("civic","Alliance civique","Élise Marval","Centre et institutions",40,50.),("social","Union sociale","Noé Vallier","Services publics et solidarité",28,10.),("territory","Mouvement des territoires","Mina Corbel","Sécurité et souveraineté",20,-15.),("green","Écologie populaire","Léon Sérevin","Transition écologique",12,5.)];
@@ -274,13 +286,14 @@ impl Nation {
                 if self.wars.iter().filter(|w|w.active).count()>=6||self.wars.iter().any(|w|w.region_id==region_id&&(w.active||w.started_hour==hour)){return Err("Front déjà ouvert dans cette région, limite de six fronts atteinte ou réouverture pendant la même heure. Avancez le temps avant de rouvrir un front fermé.");}
                 let region=regions.iter().find(|r|r.id==region_id).ok_or("Région inconnue.")?;
                 if self.owner(region)!=target{return Err("Cette région n’appartient pas à ce pays dans votre partie.");}
+                let conflict_weight=self.opponent_war_weight(e,&target);
                 let r=self.relations.iter_mut().find(|r|r.code==target).ok_or("Pays inconnu.")?;
                 r.trust=-100.;r.security=-100.;r.trade_agreement=false;r.alliance=false;
                 if self.wars.len()>=64 {if let Some(i)=self.wars.iter().position(|w|!w.active){self.wars.remove(i);}}
                 self.wars.push(War{target:target.clone(),region_id,region_name:region.label(),started_hour:hour,progress:0.,losses:0.,active:true,status:"active".into()});
                 if let Some(point)=region.center{self.operations.start_campaign(&country.code,&target,region_id,region.label(),point,hour,"national");}
-                if self.institutions.government!="active"||self.coalition_seats()<self.majority(){self.institutions.integrity=(self.institutions.integrity-12.).max(0.);self.stability=(self.stability-8.).max(0.);for p in &mut self.parties{if !p.coalition{p.relation=(p.relation-15.).max(-100.);}}self.log(hour,"political","Guerre décidée sans soutien parlementaire : intégrité −12, stabilité −8 et opposition renforcée.");}
-                self.popularity=(self.popularity-8.).max(0.);self.log(hour,"war",format!("Guerre déclarée. Objectif territorial : {}. Coûts, pertes et perturbations économiques commencent.",region.label()));
+                if self.institutions.government!="active"||self.coalition_seats()<self.majority(){self.institutions.integrity=(self.institutions.integrity-12.*conflict_weight).max(0.);self.stability=(self.stability-8.*conflict_weight).max(0.);for p in &mut self.parties{if !p.coalition{p.relation=(p.relation-15.*conflict_weight).max(-100.);}}self.log(hour,"political",format!("Guerre décidée sans soutien parlementaire : intégrité −{:.1}, stabilité −{:.1} et opposition renforcée.",12.*conflict_weight,8.*conflict_weight));}
+                self.popularity=(self.popularity-8.*conflict_weight).max(0.);self.log(hour,"war",format!("Guerre déclarée. Objectif territorial : {}. Coûts, pertes et perturbations économiques commencent.",region.label()));
             }
             Action::Peace{target}=>{
                 if self.operations.initialized{let mut ops=std::mem::take(&mut self.operations);let result=ops.propose_peace(self,e,&target,"ceasefire",vec![],vec![],0.,hour);self.operations=ops;self.log(hour,"war",result?);}else{
@@ -351,15 +364,16 @@ impl Nation {
         for note in notes {self.log(hour,"presidency",note);}
     }
     pub fn update_impact(&mut self,e:&mut Economy,hour:u64) {
-        let fronts=self.wars.iter().filter(|w|w.active).count().max(self.operations.campaigns.iter().filter(|c|c.active&&(c.a==e.profile.code||c.b==e.profile.code)).count()) as f64;
+        let war_pressure=self.war_pressure(e);
         let trade=self.relations.iter().filter(|r|r.trade_agreement&&!r.sanctions).count() as f64;
         let sanctions=self.relations.iter().filter(|r|r.sanctions).count() as f64;
-        self.annual_extra_spending=e.gdp()*(self.policy.family+self.policy.integration+self.policy.energy_investment+fronts*0.35)/100.+self.energy.imports*self.energy.price*1.15+self.grid.annual_public_cost*(if self.development.has("advanced_nuclear"){0.95}else{1.})+self.military.annual_extra_cost.max(self.operations.annual_cost);
+        self.annual_extra_spending=e.gdp()*(self.policy.family+self.policy.integration+self.policy.energy_investment+war_pressure*0.35)/100.+self.energy.imports*self.energy.price*1.15+self.grid.annual_public_cost*(if self.development.has("advanced_nuclear"){0.95}else{1.})+self.military.annual_extra_cost.max(self.operations.annual_cost);
         // Military personnel remain inhabitants, but are unavailable for civilian work.
         let military_people=self.operations.personnel(&e.profile.code);
         let workforce_share=(military_people/self.demography.population.max(1.)).clamp(0.,0.03)*0.6;
         let workforce_revenue_loss=e.gdp()*workforce_share*(e.profile.revenue_ratio/100.).clamp(0.,1.);
-        self.annual_extra_spending+=workforce_revenue_loss+if fronts>0.{military_people*0.02}else{0.};
+        let deployed=self.operations.groups.iter().filter(|g|g.country==e.profile.code&&g.status!="destroyed"&&g.ready_hour<=hour&&(g.ai_plan.as_ref().and_then(|p|p.campaign).is_some_and(|id|self.operations.campaigns.iter().any(|c|c.id==id&&c.active))||g.attack_target.as_ref().is_some_and(|target|self.operations.fighting(&g.country,&target.country)))).map(|g|g.personnel).sum::<f64>();
+        self.annual_extra_spending+=workforce_revenue_loss+deployed*0.02;
         self.annual_extra_spending+=self.society.annual_subsidies+self.operations.annexed_spending;
         self.annual_extra_spending+=self.europe.annual_contribution;
         self.annual_extra_spending+=self.development.education.annual_cost+e.gdp()*self.development.funding/100.;
@@ -367,7 +381,7 @@ impl Nation {
         e.scenario_tax_relief=self.society.annual_corporate_relief;
         e.scenario_payroll_relief=self.society.annual_payroll_relief;
         e.scenario_revenue=self.grid.annual_export_receipts+self.europe.annual_receipts;e.territorial_disruption=self.operations.territorial_impacts.iter().find(|v|v.country==e.profile.code).map(|v|v.occupation+(1.-v.occupation)*v.damage*0.8).unwrap_or(0.);
-        e.scenario_growth= -e.territorial_disruption*6.+trade.min(12.)*0.08-sanctions.min(12.)*0.05-fronts*1.2-self.energy.shortage*12.-self.grid.policy.rationing*0.08-self.military.policy.mobilization*0.012-self.military.home_damage*0.02-(if self.institutions.government=="caretaker"{0.3}else{0.});
+        e.scenario_growth= -e.territorial_disruption*6.+trade.min(12.)*0.08-sanctions.min(12.)*0.05-war_pressure*1.2-self.energy.shortage*12.-self.grid.policy.rationing*0.08-self.military.policy.mobilization*0.012-self.military.home_damage*0.02-(if self.institutions.government=="caretaker"{0.3}else{0.});
         e.scenario_growth-=self.society.disruption("employment")*2.+self.society.disruption("defense")*0.3+self.society.disruption("health")*0.5;
         e.scenario_growth-=self.political.investigations.iter().filter(|case|case.status=="revealed").count() as f64*0.5;
         e.scenario_growth+=self.europe.growth_bonus;
@@ -376,7 +390,7 @@ impl Nation {
         if self.operations.initialized{e.scenario_growth-=self.operations.personnel(&e.profile.code)/self.demography.population.max(1.)*50.;}
         if e.credit_premium>0.||e.credit_blocked{e.scenario_growth-=1.5;}
         e.scenario_growth-=self.world.wars.iter().filter(|w|w.active&&self.relations.iter().any(|r|r.trade_agreement&&(r.code==w.attacker||r.code==w.defender))).count() as f64*0.12;
-        e.scenario_inflation=self.energy.shortage*6.+fronts*0.5+((self.grid.policy.consumer_tariff-80.)/80.*0.5).clamp(-1.,2.);
+        e.scenario_inflation=self.energy.shortage*6.+war_pressure*0.5+((self.grid.policy.consumer_tariff-80.)/80.*0.5).clamp(-1.,2.);
         e.bond_debt=self.bonds.iter().filter(|b|b.status=="active").map(|b|b.amount).sum();
         e.bond_interest=self.bonds.iter().filter(|b|b.status=="active").map(|b|b.amount*b.rate/100.).sum();
     }
@@ -482,14 +496,17 @@ impl Nation {
             }
         }
         let fronts=self.wars.iter().filter(|w|w.active).count().max(self.operations.campaigns.iter().filter(|c|c.active&&(c.a==code||c.b==code)).count()) as f64;
+        let war_pressure=self.war_pressure(e);
+        let war_losses=self.operations.campaigns.iter().filter(|c|c.active&&(c.a==code||c.b==code)).map(|c|if c.a==code{c.losses_a}else{c.losses_b}).sum::<f64>();
+        let loss_pressure=(war_losses/self.demography.population.max(1.)*600.).clamp(0.,30.);
         let health=self.society.hospital_access/100.*(1.+if self.development.has("telemedicine"){0.05}else{0.}+if self.development.has("pandemic_network"){0.05}else{0.});let social=e.services[0]/100.;
         let birth_target=(self.society.birth_target+(social-1.)*2.).clamp(5.,35.);
-        let death_target=(9.-self.development.mortality_bonus()-(health-1.)*2.+fronts*0.4+self.energy.shortage*5.).clamp(3.,25.);
+        let death_target=(9.-self.development.mortality_bonus()-(health-1.)*2.+war_pressure*0.4+self.energy.shortage*5.).clamp(3.,25.);
         let d=&mut self.demography;d.birth_rate+=(birth_target-d.birth_rate)*dt/2.;d.death_rate+=(death_target-d.death_rate)*dt;
         let attraction=(1.+(e.growth-2.)*0.1-(e.unemployment-7.)*0.04+(health-1.)*0.2).clamp(0.1,2.);
         d.annual_births=d.population*d.birth_rate/1000.;d.annual_deaths=d.population*d.death_rate/1000.;
         d.annual_arrivals=d.population*self.policy.immigration_quota/100.*attraction.min(1.);
-        d.annual_departures=d.population*(0.001+(e.unemployment-8.).max(0.)*0.0002+fronts*0.0005+self.energy.shortage*0.004);
+        d.annual_departures=d.population*(0.001+(e.unemployment-8.).max(0.)*0.0002+war_pressure*0.0005+self.energy.shortage*0.004);
         let natural=(d.annual_births-d.annual_deaths)*dt;let migration=(d.annual_arrivals-d.annual_departures)*dt;
         d.births+=d.annual_births*dt;d.deaths+=d.annual_deaths*dt;d.arrivals+=d.annual_arrivals*dt;d.departures+=d.annual_departures*dt;
         d.population=(d.population+natural+migration).max(1.);
@@ -498,11 +515,11 @@ impl Nation {
         self.refresh_military(e,hour,dt);
         self.refresh_grid(e,hour,dt);
         let en=&self.energy;
-        let satisfaction=(68.+self.fiscal_support+e.growth*2.-e.unemployment*1.2-(e.inflation-2.).max(0.)*2.+(health-1.)*10.+(social-1.)*10.-en.shortage*35.-fronts*8.-self.grid.policy.rationing*0.2-(100.-self.institutions.liberties)*0.05).clamp(0.,100.);
+        let satisfaction=(68.+self.fiscal_support+e.growth*2.-e.unemployment*1.2-(e.inflation-2.).max(0.)*2.+(health-1.)*10.+(social-1.)*10.-en.shortage*35.-war_pressure*8.-loss_pressure-self.grid.policy.rationing*0.2-(100.-self.institutions.liberties)*0.05).clamp(0.,100.);
         self.popularity+=(satisfaction-self.popularity)*(1.-(-1_f64/(24.*45.)).exp());
         let emergency_support=if self.institutions.emergency_until.is_some_and(|h|h>hour){8.}else{0.};
         let peaceful=if fronts==0.&&en.shortage<0.02&&e.unemployment<12.{5.}else{0.};
-        let stability_target=(self.popularity*0.45+self.development.stability_bonus()+(if self.coalition_seats()>=self.majority(){50.}else{20.})+peaceful+emergency_support-fronts*5.-self.society.strikes.iter().filter(|s|s.status=="active").count() as f64*3.).clamp(0.,100.);
+        let stability_target=(self.popularity*0.45+self.development.stability_bonus()+(if self.coalition_seats()>=self.majority(){50.}else{20.})+peaceful+emergency_support-war_pressure*5.-self.society.strikes.iter().filter(|s|s.status=="active").count() as f64*3.).clamp(0.,100.);
         self.stability+=(stability_target-self.stability)*(1.-(-1_f64/(24.*60.)).exp());
         if hour%24==0 {
             for r in &mut self.relations {

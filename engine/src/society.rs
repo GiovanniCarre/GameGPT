@@ -101,7 +101,11 @@ impl Society{
         let health_target=(e.services[1]*self.capacity[1]/100.*(1.-health_strike*0.5)*(0.8+p.sectors[1].regulation*0.004)).clamp(15.,200.);
         self.hospital_access+=(health_target-self.hospital_access)*dt*3.;self.waiting_days=(15.*100./self.hospital_access.max(15.)).clamp(3.,120.);
         self.production_rate=(self.capacity[0]/100.*(1.-self.disruption("defense"))*(1.-n.energy.shortage*0.7)).clamp(0.05,2.);
-        self.unemployment_effect=(-(self.capacity[2]-100.)*0.02+(p.minimum_wage-100.).max(0.)*0.012+self.disruption("employment")*2.).clamp(-2.,3.);
+        // Lower effective employer contributions encourage hiring gradually.
+        // The employment-sector relief is applied to the national contribution rate.
+        let effective_payroll=e.policy.payroll*(1.-p.sectors[2].payroll_relief/100.);
+        let hiring_incentive=((crate::economy::Policy::default().payroll-effective_payroll)*0.30).clamp(-3.,3.);
+        self.unemployment_effect=(-(self.capacity[2]-100.)*0.02+(p.minimum_wage-100.).max(0.)*0.012+self.disruption("employment")*2.-hiring_incentive).clamp(-2.,3.);
         let purchasing=(e.real_gdp/n.initial_real_gdp-1.)*100.;
         self.birth_target=(11.+n.policy.family*2.+p.childcare*2.+p.sectors[3].subsidy+(self.capacity[3]-100.)*0.02+(self.hospital_access-100.)*0.008-(e.unemployment-e.profile.unemployment)*0.15+(purchasing*0.03).clamp(-2.,2.)-(e.inflation-2.).max(0.)*0.04-self.disruption("family")-n.military.fatigue*0.015-(100.-n.stability)*0.01).clamp(5.,35.);
         if dt>0.{e.unemployment=(e.unemployment+self.unemployment_effect*dt).clamp(0.5,45.);n.stability=(n.stability-self.strikes.iter().filter(|s|s.status=="active").count() as f64*dt*4.).clamp(0.,100.);}

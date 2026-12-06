@@ -32,12 +32,17 @@ impl Operations{
         }
     }
     pub(crate) fn transfer_ceded_region(&mut self,n:&mut Nation,e:&mut Economy,region_id:u32,seller:&str,buyer:&str,hour:u64){
+        let previous_population=n.demography.population;let previous_real_gdp=e.real_gdp;
         let weight=self.region_weights.iter().find(|r|r.region_id==region_id).map(|r|r.weight).unwrap_or(0.);
         let total=self.region_weights.iter().filter(|r|r.region_id==region_id||n.controls.iter().find(|c|c.region_id==r.region_id).map(|c|c.owner.as_str()).unwrap_or(&r.country)==seller).map(|r|r.weight).sum::<f64>().max(1.);let share=(weight/total).clamp(0.,1.);
         let (population,gdp,spending,currency)=if seller==e.profile.code{(n.demography.population,e.gdp(),e.accounts(&e.policy).primary,e.profile.currency.clone())}else{n.relations.iter().find(|r|r.code==seller).map(|r|(r.population,r.gdp,r.gdp*r.spending_ratio/100.,r.currency.clone())).unwrap_or((1.,1.,0.,e.profile.currency.clone()))};
         let people=(population*share).min((population-1.).max(0.));let output=(gdp*share).min((gdp-1.).max(0.));
         if seller==e.profile.code{n.demography.population-=people;e.real_gdp=(e.real_gdp-output/e.price_index).max(1.);}else if let Some(r)=n.relations.iter_mut().find(|r|r.code==seller){r.population-=people;r.gdp-=output;}
         if buyer==e.profile.code{n.demography.population+=people;e.real_gdp+=exchange(output,&currency,&e.profile.currency)/e.price_index;self.annexed_spending+=exchange(spending*share,&currency,&e.profile.currency);}else if let Some(r)=n.relations.iter_mut().find(|r|r.code==buyer){r.population+=people;r.gdp+=exchange(output,&currency,&r.currency);}
+        if buyer==e.profile.code{
+            let capacity=n.integrate_annexed_electricity(e,previous_population,previous_real_gdp);
+            if capacity>0.{self.report(hour,None,buyer,format!("Réseau intégré aux territoires acquis : capacité correspondant à {:.1} GW moyens disponibles après pertes, soit 90 % des besoins supplémentaires estimés.",capacity));}
+        }
         self.mapped_countries.remove(buyer);self.mapped_countries.remove(seller);if let Some(c)=n.controls.iter_mut().find(|c|c.region_id==region_id){c.original=buyer.into();}for f in self.factories.iter_mut().filter(|f|f.region_id==region_id){f.country=buyer.into();}
         for b in &mut self.bases{if b.region_id==region_id&&b.country==seller{b.country=buyer.into();}}for c in &mut self.cities{if c.region_id==region_id{c.country=buyer.into();c.controlled_by=None;c.occupied_since=None;}}
         let evacuate:Vec<u64>=self.groups.iter().filter(|g|g.country==seller&&self.bases.iter().any(|b|b.id==g.base_id&&b.region_id==region_id)).map(|g|g.id).collect();
@@ -99,6 +104,16 @@ impl Operations{
     }
     fn apply_treaty(&mut self,n:&mut Nation,e:&mut Economy,t:&Treaty,hour:u64)->crate::war_reports::PeaceResult{
         let population_before=self.peace_population(t,n,e);
+        let player_campaign=if t.a==e.profile.code||t.b==e.profile.code{
+            self.campaigns.iter().find(|c|c.active&&((c.a==t.a&&c.b==t.b)||(c.a==t.b&&c.b==t.a))).cloned()
+        }else{None};
+        let peace_relief=player_campaign.as_ref().map(|c|{
+            let opponent=if c.a==e.profile.code{&c.b}else{&c.a};
+            let losses=if c.a==e.profile.code{c.losses_a}else{c.losses_b};
+            let duration=(hour.saturating_sub(c.started_hour) as f64/720.).min(2.);
+            let hardship=(losses/n.demography.population.max(1.)*1000.).min(2.);
+            n.opponent_war_weight(e,opponent)*(2.+duration+hardship)
+        }).unwrap_or(0.);
         self.mapped_countries.remove(&t.a);self.mapped_countries.remove(&t.b);
         // Freeze the military balance before territorial transfers and demobilization.
         let final_a=self.army_snapshot(&t.a,hour);let final_b=self.army_snapshot(&t.b,hour);
@@ -108,11 +123,16 @@ impl Operations{
         let ids:Vec<u32>=self.campaigns.iter().filter(|c|c.active&&((c.a==t.a&&c.b==t.b)||(c.a==t.b&&c.b==t.a))).flat_map(|c|c.occupied.clone()).collect();
         for control in &mut n.controls{if ["annex","cede"].contains(&t.terms.as_str())&&t.region_ids.contains(&control.region_id){control.owner=winner.clone();control.original=winner.clone();control.occupied=false;}else if ids.contains(&control.region_id)&&control.occupied{control.owner=control.original.clone();control.occupied=false;}}
         if ["annex","cede"].contains(&t.terms.as_str()){
+            let previous_population=n.demography.population;let previous_real_gdp=e.real_gdp;
             let share=claims.iter().map(|c|c.share).sum::<f64>().clamp(0.,1.);
             let (population,gdp,spending,currency)=if loser==e.profile.code{(n.demography.population,e.gdp(),e.accounts(&e.policy).primary,e.profile.currency.clone())}else{n.relations.iter().find(|r|r.code==loser).map(|r|(r.population,r.gdp,r.gdp*r.spending_ratio/100.,r.currency.clone())).unwrap_or((1.,1.,0.,e.profile.currency.clone()))};
             let people=(population*share).min((population-1.).max(0.));let output=(gdp*share).min((gdp-1.).max(0.));
             if loser==e.profile.code{n.demography.population-=people;e.real_gdp=(e.real_gdp-output/e.price_index).max(1.);}else if let Some(r)=n.relations.iter_mut().find(|r|r.code==loser){r.population-=people;r.gdp-=output;}
             if winner==e.profile.code{n.demography.population+=people;e.real_gdp+=exchange(output,&currency,&e.profile.currency)/e.price_index;self.annexed_spending+=exchange(spending*share,&currency,&e.profile.currency);}else if let Some(r)=n.relations.iter_mut().find(|r|r.code==winner){r.population+=people;r.gdp+=exchange(output,&currency,&r.currency);}
+            if winner==e.profile.code{
+                let capacity=n.integrate_annexed_electricity(e,previous_population,previous_real_gdp);
+                if capacity>0.{self.report(hour,None,&winner,format!("Réseau intégré aux territoires annexés : capacité correspondant à {:.1} GW moyens disponibles après pertes, soit 90 % des besoins supplémentaires estimés.",capacity));}
+            }
             for claim in &claims{if !n.controls.iter().any(|c|c.region_id==claim.region_id){n.controls.push(crate::nation::Control{region_id:claim.region_id,name:claim.name.clone(),original:winner.clone(),owner:winner.clone(),occupied:false});}}
             for b in &mut self.bases{if t.region_ids.contains(&b.region_id){b.country=winner.clone();}}
             for city in &mut self.cities{if t.region_ids.contains(&city.region_id){city.country=winner.clone();city.controlled_by=None;city.occupied_since=None;}}
@@ -131,6 +151,12 @@ impl Operations{
         for other in &mut self.treaties{if other.id!=t.id&&["pending","awaiting_player"].contains(&other.status.as_str())&&((other.a==t.a&&other.b==t.b)||(other.a==t.b&&other.b==t.a)){other.status="cancelled".into();}}
         for g in self.groups.iter_mut().filter(|g|g.country==t.a||g.country==t.b){g.attack_target=None;g.ai_plan=None;if g.status=="destroyed"{continue;}if let Some(base)=self.bases.iter().find(|b|b.id==g.base_id&&b.country==g.country&&b.health>0.).or_else(||self.bases.iter().find(|b|b.country==g.country&&b.health>0.)){g.base_id=base.id;g.destination=Some(base.position);g.destination_region=Some(base.region_id);g.status="moving".into();}else{g.destination=None;g.destination_region=None;g.personnel=0.;g.equipment=0.;g.status="destroyed".into();}}
         for country in [&t.a,&t.b]{let population=if *country==e.profile.code{n.demography.population}else{n.relations.iter().find(|r|&r.code==country).map(|r|r.population).unwrap_or(1.)};if *country==e.profile.code{n.military.reserves=n.military.reserves.min(population*0.03);}let reserves=if *country==e.profile.code{n.military.reserves}else{0.};let available=(population*(if *country==e.profile.code{0.10}else{0.03})-reserves).max(0.);let total=self.personnel(country);if total>available&&total>0.{let ratio=available/total;for group in self.groups.iter_mut().filter(|g|&g.country==country&&g.status!="destroyed"){group.personnel*=ratio;group.nominal=group.nominal.min(group.personnel);if group.personnel<1.{group.status="destroyed".into();group.destination=None;}}self.report(hour,None,country,format!("{:.0} militaires démobilisés après le traité pour adapter les armées à la population restante. Ces personnes restent des habitants ; aucune perte humaine supplémentaire n’est comptée.",total-available));}}
+        if peace_relief>0.{
+            let other_wars=self.campaigns.iter().any(|c|c.active&&(c.a==e.profile.code||c.b==e.profile.code));
+            let relief=peace_relief*if other_wars{0.5}else{1.};
+            let before=n.popularity;n.popularity=(n.popularity+relief).clamp(0.,100.);
+            self.report(hour,None,&e.profile.code,format!("La fin du conflit apporte un soulagement : popularité +{:.1} point(s). Les conséquences humaines et les autres guerres restent prises en compte.",n.popularity-before));
+        }
         self.report(hour,None,&e.profile.code,format!("Traité #{} : {} / {}, {}. {}",t.id,t.a,t.b,t.terms,t.reason));
         self.peace_result(t,n,e,hour,Some(population_before))
     }

@@ -23,6 +23,16 @@ impl ForcePlan{
     }
 }
 impl Operations{
+    fn material_goal_max(&self,e:&Economy,kind:&str,reference:u32)->u32{
+        // Scale the original ceiling with real GDP, including territorial gains,
+        // without expanding it merely because prices have risen.
+        let scale=(e.real_gdp/e.profile.gdp_million.max(1.)).max(1.);
+        let base=reference.saturating_mul(if kind=="missiles"{6}else{2}).max(2);
+        let hard_limit=if kind=="missiles"{100_000}else{u32::MAX};
+        let scaled=(f64::from(base)*scale).floor().min(f64::from(hard_limit)) as u32;
+        let existing=self.force_plan.targets.iter().find(|t|t.kind==kind).map(|t|t.quantity).unwrap_or(0);
+        scaled.max(existing.min(hard_limit))
+    }
     pub(crate) fn material_count(&self,code:&str,kind:&str)->f64{
         if kind=="missiles"{return self.arsenals.iter().find(|a|a.country==code).map(|a|f64::from(a.missiles)).unwrap_or(0.);}
         self.groups.iter().filter(|g|g.country==code&&g.branch==kind&&g.status!="destroyed").map(|g|g.equipment).sum::<f64>().floor()
@@ -62,8 +72,8 @@ impl Operations{
         for kind in MATERIALS{
             let entries:Vec<_>=targets.iter().filter(|t|t.kind==kind).collect();
             let reference=self.force_plan.reference.iter().find(|t|t.kind==kind).map(|t|t.quantity).unwrap_or(0);
-            let maximum=reference.saturating_mul(if kind=="missiles"{6}else{2}).max(2).min(if kind=="missiles"{100_000}else{u32::MAX});
-            if entries.len()!=1||entries[0].quantity<reference/2||entries[0].quantity>maximum{return Err("Objectif matériel hors limites : 50 à 200 % de la référence (jusqu’à 600 % pour les missiles).");}
+            let maximum=self.material_goal_max(e,kind,reference);
+            if entries.len()!=1||entries[0].quantity<reference/2||entries[0].quantity>maximum{return Err("Objectif matériel hors limites : le maximum dépend du PIB réel et de la référence initiale.");}
         }
         self.force_plan.personnel=personnel;self.force_plan.targets=targets;self.force_plan.active=true;
         self.force_plan.buffers.clear();
@@ -96,7 +106,7 @@ impl Operations{
             let reference=self.force_plan.reference.iter().find(|t|t.kind==*kind).map(|t|t.quantity).unwrap_or(0);
             let target=self.force_plan.targets.iter().find(|t|t.kind==*kind).map(|t|t.quantity).unwrap_or(reference);
             let current=self.material_count(&e.profile.code,kind);
-            json!({"kind":kind,"current":current,"reference":reference,"target":target,"min":reference/2,"max":reference.saturating_mul(if *kind=="missiles"{6}else{2}).max(2).min(if *kind=="missiles"{100_000}else{u32::MAX}),"monthly_capacity":if current<f64::from(target){equipment_budget/slots/material_price(kind)*30.}else{0.},"last_output":self.force_plan.outputs.get(*kind).copied().unwrap_or(0.)})
+            json!({"kind":kind,"current":current,"reference":reference,"target":target,"min":reference/2,"max":self.material_goal_max(e,kind,reference),"monthly_capacity":if current<f64::from(target){equipment_budget/slots/material_price(kind)*30.}else{0.},"last_output":self.force_plan.outputs.get(*kind).copied().unwrap_or(0.)})
         }).collect::<Vec<_>>()})
     }
     pub(crate) fn tick_force_plan(&mut self,n:&mut Nation,e:&mut Economy,hour:u64){

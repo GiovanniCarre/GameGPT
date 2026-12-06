@@ -1,6 +1,11 @@
 //! Saved decision cooldowns, funded foreign reinforcements and war fatigue.
 use serde::{Serialize,Deserialize};
 use crate::{operations::{Operations,Group,Treaty,equipment,distance},nation::Nation,economy::Economy};
+// Game-scale reserve target: larger economies and populations sustain larger arsenals.
+pub(crate) fn missile_reserve_target(gdp:f64,population:f64)->u32{
+    (gdp.max(0.)/2500.+population.max(0.)/500_000.).clamp(32.,5_000.) as u32
+}
+
 #[derive(Clone,Default,Serialize,Deserialize)]
 #[serde(default)]
 pub struct CommandState {pub country:String,pub last_supply:Option<u64>,pub last_recruit:Option<u64>,pub last_strike:Option<u64>,pub last_peace:Option<u64>}
@@ -63,8 +68,11 @@ impl Operations {
                 }
                 if let Some(arsenal)=self.arsenals.iter_mut().find(|a|a.country==code){
                     let threat=self.missions.iter().filter(|m|m.target_country==code&&m.execute_hour+168>=hour).map(|m|m.quantity).sum::<u32>();
-                    let needed=(if war{80_u32+threat.min(80)}else{32_u32}).saturating_sub(arsenal.missiles);
-                    let quantity=needed.min((budget*0.6/2.).floor() as u32).min(32);arsenal.missiles=arsenal.missiles.saturating_add(quantity).min(100_000);budget-=f64::from(quantity)*2.;
+                    let reserve=missile_reserve_target(r.gdp,r.population);
+                    let target=if war{reserve.saturating_add(reserve/2).saturating_add(threat.min(250)).min(7_500)}else{reserve};
+                    let needed=target.saturating_sub(arsenal.missiles);
+                    let weekly_limit=if war{400}else{250};
+                    let quantity=needed.min((budget*0.6/2.).floor() as u32).min(weekly_limit);arsenal.missiles=arsenal.missiles.saturating_add(quantity).min(100_000);budget-=f64::from(quantity)*2.;
                 }
                 for g in self.groups.iter_mut().filter(|g|g.country==code&&g.status!="destroyed"&&g.ready_hour<=hour&&distance(g.position,base.position)<180.){
                     let missing=(equipment(&g.branch,g.personnel)-g.equipment).max(0.);let price=match g.branch.as_str(){"infantry"=>0.001,"armor"=>2.5,"air"=>45.,"navy"=>150.,_=>3.};let amount=missing.min((budget*0.5/price).floor()).max(0.);g.equipment+=amount;budget-=amount*price;

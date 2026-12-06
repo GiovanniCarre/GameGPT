@@ -29,6 +29,30 @@ pub struct Grid{
     pub unserved_gwh:f64,pub blackout_hours:u64,pub last_blackout_hour:Option<u64>,pub last_auto_hour:Option<u64>,
 }
 impl Default for Grid{fn default()->Self{Self{initialized:false,next_id:1,policy:GridPolicy::default(),plants:vec![],projects:vec![],pipeline:vec![],investment_reserve:0.,storage_capacity:0.,storage_charge:0.,storage_flow:0.,demand_gw:0.,gross_demand_gw:0.,delivered_gw:0.,exports:0.,losses:6.,wholesale_price:80.,annual_public_cost:0.,annual_fuel_cost:0.,annual_subsidy:0.,annual_export_receipts:0.,efficiency_index:1.,consumer_price:80.,unserved_gwh:0.,blackout_hours:0,last_blackout_hour:None,last_auto_hour:None}}}
+impl Nation{
+    /// Estimate the extra average demand introduced by a territorial transfer,
+    /// and integrate enough existing local generation to cover 90% on average.
+    pub(crate) fn integrate_annexed_electricity(&mut self,e:&Economy,previous_population:f64,previous_real_gdp:f64)->f64{
+        if !self.grid.initialized||previous_population<=0.||previous_real_gdp<=0.{return 0.;}
+        let demand=|population:f64,gdp:f64|{
+            self.initial_demand*(gdp/self.initial_real_gdp.max(1.)).powf(0.7)*(population/self.initial_population.max(1.)).powf(0.3)
+                /(e.services[8]/100.).clamp(0.5,2.).powf(0.15)/self.grid.efficiency_index.max(0.01)*self.development.demand_factor()/8.76
+        };
+        let additional=(demand(self.demography.population,e.real_gdp)-demand(previous_population,previous_real_gdp)).max(0.);
+        let delivered_target=additional*0.9;
+        if delivered_target<=0.{return 0.;}
+        let loss_factor=(1.-self.grid.losses/100.).clamp(0.5,1.);
+        let current_average=self.grid.plants.iter().enumerate().map(|(i,p)|p.capacity_gw*FACTORS.get(i).copied().unwrap_or(0.)).sum::<f64>();
+        if current_average>0.{
+            let scale=1.+delivered_target/(current_average*loss_factor);
+            for plant in &mut self.grid.plants{plant.capacity_gw*=scale;}
+        }else if let Some(plant)=self.grid.plants.iter_mut().find(|p|p.kind=="nuclear"){
+            plant.capacity_gw+=delivered_target/(FACTORS[0]*loss_factor);
+        }
+        delivered_target
+    }
+}
+
 impl Grid{
     pub fn initialize(&mut self,n:&Nation){
         if self.initialized{return;}self.initialized=true;
