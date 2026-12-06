@@ -39,7 +39,8 @@ impl Nation {
         };
         let player=crate::head_of_state(country,Some(self))["name"].as_str().unwrap_or("Présidence").to_owned();
         if choice=="begin" {
-            if m.status!="ready" {return Err("Votre interlocuteur n’est pas encore disponible. Avancez jusqu’à l’heure du rendez-vous.");}
+            // Les rendez-vous en attente des anciennes sauvegardes peuvent commencer tout de suite.
+            if !["requested","accepted","postponed","ready"].contains(&m.status.as_str()) {return Err("Cet entretien ne peut pas commencer.");}
             let welcome=if m.kind=="party"{"Notre groupe attend des engagements sur son programme. Parlons de vos prochaines réformes et des conditions d’un soutien parlementaire."}else{match (id+hour/24)%3 {0=>"Merci de me recevoir. Parlons de nos priorités et voyons ce que nous pouvons construire ensemble.",1=>"J’ai étudié votre demande. Mon pays attend des engagements concrets ; je suis prêt à vous écouter.",_=>"Nous avons des intérêts communs et des désaccords. Profitons de cet entretien pour avancer."}};
             let meeting=&mut self.meetings[index];meeting.status="in_progress".into();meeting.dialogue.push(DialogueLine{speaker:name,text:format!("{welcome} Vous souhaitez discuter de : {}.",m.subject),hour});self.close_meeting_notification(id,hour);return Ok(());
         }

@@ -17,19 +17,18 @@
         "sourceCount": 4513,
         "aliases": "region-aliases.json",
         "aliasVersion": 1,
-        "preparedAt": "2026-12-06T08:01:33.325Z"
+        "preparedAt": "2026-12-06T08:33:56.141Z"
       }
     },
     "cities": {
-      "count": 6702,
-      "bytes": 2561054,
+      "count": 2998,
+      "bytes": 1146013,
       "upstream": "https://download.geonames.org/export/dump/cities500.zip",
       "source": "GeoNames cities500",
       "license": "CC BY 4.0",
       "importedAt": "2026-10-09T20:09:41.342Z",
-      "perRegionLimit": 5,
-      "regionsWithFive": 1260,
-      "regionsWithFewer": 144,
+      "perRegionLimit": 4,
+      "regionsWithFewer": 1024,
       "regionsWithoutCities": 25,
       "candidateCities": 259506,
       "geographicallyMatched": 240865,
@@ -38,7 +37,9 @@
         "url": "https://geo.api.gouv.fr/communes?fields=nom,population,centre,codeRegion,code,type&format=geojson",
         "license": "Licence Ouverte 2.0",
         "regions": 18
-      }
+      },
+      "secondaryMinPopulation": 100000,
+      "regionsAtLimit": 380
     }
   }
 }

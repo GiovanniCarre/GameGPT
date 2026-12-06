@@ -40,7 +40,7 @@ test('bounding boxes and city coordinates remain geographically valid', () => {
   assert.ok(bounds[0][0] < bounds[1][0]);
   assert.ok(bounds[0][1] < bounds[1][1]);
 });
-test('province cities have valid parent regions and at most five ranked places', () => {
+test('province cities have valid parent regions and at most four ranked places', () => {
   const regions = new Map(data.regions.features.map(r => [r.properties.id, r]));
   const buckets = new Map();
   for (const city of data.cities.features) {
@@ -53,16 +53,16 @@ test('province cities have valid parent regions and at most five ranked places',
     buckets.get(p.REGION_ID).push(city);
   }
   for (const cities of buckets.values()) {
-    assert.ok(cities.length <= 5);
+    assert.ok(cities.length <= 4);
     assert.equal(new Set(cities.map(c => c.properties.NAME)).size, cities.length);
     const sorted = [...cities].sort((a,b) => a.properties.REGION_RANK - b.properties.REGION_RANK);
     for (let i = 1; i < sorted.length; i++) assert.ok(sorted[i - 1].properties.POP_MAX >= sorted[i].properties.POP_MAX);
   }
   const france = data.regions.features.filter(r => r.properties.adm0_a3 === 'FRA');
   assert.equal(france.length, 18);
-  for (const region of france) assert.equal(buckets.get(region.properties.id)?.length, 5);
+  for (const region of france) assert.ok(buckets.get(region.properties.id)?.length >= 1);
   const idf = france.find(r => r.properties.name === 'Île-de-France');
-  assert.deepEqual(buckets.get(idf.properties.id).map(c => c.properties.NAME), ['Paris','Saint-Denis','Boulogne-Billancourt','Montreuil','Argenteuil']);
+  assert.deepEqual(buckets.get(idf.properties.id).map(c => c.properties.NAME), ['Paris','Saint-Denis','Boulogne-Billancourt','Montreuil']);
 });
 test('provinces are simplified per country and old region ids stay resolvable', () => {
   const ids = new Set(data.regions.features.map(r => r.properties.id));

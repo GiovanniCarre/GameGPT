@@ -29,6 +29,7 @@ impl Operations {
         if !present{return;}
         let index=if let Some(i)=self.battles.iter().position(|b|b.campaign==c.id&&b.city==city.id&&b.attacker==actor&&b.status=="active"){i}else{
             if self.battles.len()>=200{if let Some(i)=self.battles.iter().position(|b|b.status!="active"){self.battles.remove(i);}else{return;}}
+            self.mark_first_action(c.id,city.position);
             let id=self.id();self.battles.push(Battle{id,campaign:c.id,city:city.id,name:city.name.clone(),position:city.position,attacker:actor.into(),defender:enemy.clone(),started_hour:hour,updated_hour:hour,ended_hour:None,status:"active".into(),attackers:0.,defenders:0.,losses_a:0.,losses_b:0.,civilians:0.,siege_hours:0.,pressure_ratio:0.,capture_hours:None});
             self.report(hour,Some(c.id),actor,format!("Bataille de {} : forces de {} face à {}. La ville reste contrôlée par {} tant que le siège n’est pas terminé.",city.name,actor,enemy,enemy));self.battles.len()-1
         };

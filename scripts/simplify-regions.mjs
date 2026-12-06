@@ -11,7 +11,10 @@ import { copyFile, mkdir, readFile, writeFile, access } from 'node:fs/promises';
 import mapshaper from 'mapshaper';
 
 const ALIAS_VERSION = 1;
-const PER_PROVINCE_CITIES = 5;
+const PER_PROVINCE_CITIES = 4;
+// La ville principale d’une province est toujours gardée ; les suivantes seulement
+// si elles sont assez peuplées, pour ne pas couvrir la carte de bourgades.
+const SECONDARY_CITY_MIN_POPULATION = 100_000;
 // Superficie d’un pays nécessaire pour chaque province (km²).
 const COUNTRY_AREA_PER_PROVINCE = 10_000;
 // Aucune province plus petite (villes-États, enclaves, petites îles), sauf pays entier plus petit.
@@ -220,7 +223,8 @@ for (const list of ranked.values()) {
   const seen = new Set();
   for (const city of list) {
     const capital = city.properties.FEATURECLA === 'Admin-0 capital';
-    if (seen.size < PER_PROVINCE_CITIES && !seen.has(city.properties.NAME)) {
+    const bigEnough = seen.size === 0 || city.properties.POP_MAX >= SECONDARY_CITY_MIN_POPULATION;
+    if (seen.size < PER_PROVINCE_CITIES && bigEnough && !seen.has(city.properties.NAME)) {
       seen.add(city.properties.NAME);
       city.properties.REGION_RANK = seen.size;
       kept.push(city);
@@ -244,8 +248,10 @@ await writeFile('public/data/region-aliases.json', JSON.stringify({ version: ALI
 manifest.datasets.regions = { ...manifest.datasets.regions, count: features.length, bytes: Buffer.byteLength(regionsOutput),
   simplified: { sourceCount: units.length, aliases: 'region-aliases.json', aliasVersion: ALIAS_VERSION, preparedAt: new Date().toISOString() } };
 const counts = [...ranked.keys()].map(id => cityFeatures.filter(c => c.properties.REGION_ID === id && c.properties.REGION_RANK > 0).length);
-manifest.datasets.cities = { ...manifest.datasets.cities, count: cityFeatures.length, bytes: Buffer.byteLength(citiesOutput), perRegionLimit: PER_PROVINCE_CITIES,
-  regionsWithFive: counts.filter(n => n === 5).length, regionsWithFewer: counts.filter(n => n > 0 && n < 5).length, regionsWithoutCities: features.length - counts.filter(n => n > 0).length };
+const { regionsWithFive, ...previousCities } = manifest.datasets.cities;
+manifest.datasets.cities = { ...previousCities, count: cityFeatures.length, bytes: Buffer.byteLength(citiesOutput), perRegionLimit: PER_PROVINCE_CITIES,
+  secondaryMinPopulation: SECONDARY_CITY_MIN_POPULATION, regionsAtLimit: counts.filter(n => n === PER_PROVINCE_CITIES).length,
+  regionsWithFewer: counts.filter(n => n > 0 && n < PER_PROVINCE_CITIES).length, regionsWithoutCities: features.length - counts.filter(n => n > 0).length };
 await writeFile('public/data/manifest.json', JSON.stringify(manifest, null, 2));
 const largest = [...countriesUnits.keys()].map(code => [code, features.filter(f => f.properties.adm0_a3 === code).length]).sort((a, b) => b[1] - a[1]).slice(0, 8);
 console.log(`${units.length} subdivisions → ${features.length} provinces ; ${cities.features.length} → ${cityFeatures.length} villes.`);
