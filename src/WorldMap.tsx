@@ -3,8 +3,9 @@ import { forwardRef, memo, useEffect, useImperativeHandle, useRef, useState } fr
 import * as ml from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { FeatureCollection } from 'geojson';
-import type {Campaign,Operations,MilitaryEntity,Point,TacticalOrder} from './operations';
-import {operationStatus,symbols,troopCount} from './operations';
+import type {Campaign,CityBattle,Operations,MilitaryEntity,Point,TacticalOrder} from './operations';
+import {branches,operationStatus,symbols,troopCount} from './operations';
+import {countryFlag} from './countryFlag';
 import {routeGeometry,UnitMotion} from './unitMotion';
 import {StrikeMotion} from './strikeMotion';
 import type { Kind, Place } from './geography';
@@ -17,8 +18,13 @@ export type MapCountryState={code:string;income:number;debt:number;growth:number
 export type AtlasData = Record<Kind, FeatureCollection>;
 export type WorldMapHandle = { focus: (place: Place) => void; world: () => void; zoom: (delta: number) => void };
 type Props = { data: AtlasData; mode: MapMode; level: Kind; regionsVisible: boolean; citiesVisible: boolean; selected: Place | null; playerCode: string | null; onSelect: (place: Place) => void; onInspectCountry: (place: Place,point?:{x:number;y:number}) => void; onView: (view: { lat: number; lng: number; zoom: number }) => void; onReady: () => void; onDetailStatus: (value: string) => void;operations?:Operations;selectedEntity?:MilitaryEntity|null;commandGroup?:number|null;visibleBranches?:string[];foreignForces?:boolean;running?:boolean;onEntitySelect?:(entity:MilitaryEntity)=>void;onTacticalOrder?:(order:TacticalOrder)=>void;onDeselect?:()=>void;revolts?:import('./statecraft').Revolt[];allies?:string[];onRevoltInspect?:()=>void;onWarInspect?:(campaign:number)=>void };
-const palette = ['#819f91', '#9dab86', '#859eab', '#b4a27f', '#aaa191', '#8f9e81', '#8999a7', '#b0a58e'];
+// Teintes sourdes mais nettement distinctes : deux pays voisins se lisent comme deux propriétaires.
+const palette = ['#7fa28c', '#a9b479', '#7f9fb8', '#c3a274', '#b38a8a', '#9a8fb5', '#6fa7a5', '#c9b88a', '#8b9a6b', '#b7957a'];
 const colors = ['match', ['%', ['get', 'id'], palette.length], ...palette.flatMap((c, i) => [i, c]), palette[0]] as unknown as ml.ExpressionSpecification;
+const countryColor=(id:unknown)=>palette[Math.abs(Math.trunc(Number(id)||0))%palette.length];
+const escapeHtml=(value:string)=>value.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
+const routeFilter=(hovered:number)=>expression(['all',['==',['get','kind'],'route'],['any',['get','selected'],['==',['get','group'],hovered]]]);
+const destinationFilter=(hovered:number)=>expression(['all',['==',['get','kind'],'destination'],['any',['get','selected'],['==',['get','group'],hovered]]]);
 const expression = (value: unknown): ml.ExpressionSpecification => value as ml.ExpressionSpecification;
 // Small countries remain a single visual territory; their underlying provinces
 // are kept for game state and existing saves.
@@ -63,6 +69,7 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
   const unitMotion=useRef(new UnitMotion());
   const strikeMotion=useRef(new StrikeMotion());
   const placesSignature=useRef('');
+  const hoveredGroup=useRef(-1);
   useImperativeHandle(ref, () => ({
     focus(place) {
       const m = map.current; if (!m) return;
@@ -92,10 +99,13 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
       m.addLayer({ id: 'country-border', type: 'line', source: 'countries', paint: { 'line-color': '#182c32', 'line-width': ['interpolate',['linear'],['zoom'],1,1.25,6,2.4] } });
       m.addLayer({ id: 'player-fill', type: 'fill', source: 'player', paint: { 'fill-color': '#ffe0a0', 'fill-opacity': .12 } });
       m.addLayer({ id: 'player-border', type: 'line', source: 'player', paint: { 'line-color': '#dfc181', 'line-width': 2.1 } });
-      m.addLayer({id:'territory-fill',type:'fill',source:'territories',paint:{'fill-color':['case',['get','occupied'],'#cf895b',['get','is_player'],'#c7cb69','#618caf'],'fill-opacity':.68}});
-      m.addLayer({id:'territory-border',type:'line',source:'territories',filter:['==',['get','occupied'],false],paint:{'line-color':'#ffe3a6','line-width':2.3}});
-      m.addLayer({id:'territory-occupation-border',type:'line',source:'territories',filter:['==',['get','occupied'],true],paint:{'line-color':'#e2a97c','line-width':2.3,'line-dasharray':[3,2]}});
-      m.addLayer({id:'territory-label',type:'symbol',source:'territories',minzoom:3,layout:{'text-field':['get','control_label'],'text-font':['Arial'],'text-size':12,'text-max-width':18},paint:{'text-color':'#ffe3a6','text-halo-color':'#142b3b','text-halo-width':1.5}});
+      // Hachures d’occupation : la couleur dessous est celle de l’occupant, les rayures disent « temporaire ».
+      {const canvas=document.createElement('canvas');canvas.width=canvas.height=16;const ctx=canvas.getContext('2d');if(ctx){ctx.strokeStyle='rgba(16,30,38,.55)';ctx.lineWidth=3;ctx.beginPath();for(const offset of [-16,0,16]){ctx.moveTo(offset,16);ctx.lineTo(offset+16,0);}ctx.stroke();m.addImage('occupation-hatch',ctx.getImageData(0,0,16,16),{pixelRatio:1});}}
+      m.addLayer({id:'territory-fill',type:'fill',source:'territories',paint:{'fill-color':['get','owner_color'],'fill-opacity':.95}});
+      m.addLayer({id:'territory-hatch',type:'fill',source:'territories',filter:['==',['get','occupied'],true],paint:{'fill-pattern':'occupation-hatch'}});
+      m.addLayer({id:'territory-border',type:'line',source:'territories',filter:['all',['==',['get','occupied'],false],['get','is_player']],paint:{'line-color':'#dfc181','line-width':1.6}});
+      m.addLayer({id:'territory-occupation-border',type:'line',source:'territories',filter:['==',['get','occupied'],true],paint:{'line-color':'#f3e2c3','line-width':1.4,'line-dasharray':[3,2]}});
+      m.addLayer({id:'enemy-border',type:'line',source:'countries',filter:['in',['get','ADM0_A3'],['literal',[]]],paint:{'line-color':'#e3605a','line-width':['interpolate',['linear'],['zoom'],1,1.4,6,2.6]}});
       m.addLayer({id:'military-front-fill',type:'fill',source:'military-fronts',layout:{visibility:'none'},paint:{'fill-color':['case',['==',['get','status'],'active'],'#b96452','#ddac65'],'fill-opacity':.62}});
       m.addLayer({id:'military-front-border',type:'line',source:'military-fronts',layout:{visibility:'none'},paint:{'line-color':'#ffd5a0','line-width':2.5,'line-dasharray':[2,2]}});
       m.addLayer({id:'foreign-front-label',type:'symbol',source:'military-fronts',filter:['has','foreign_label'],layout:{visibility:'none','text-field':['get','foreign_label'],'text-font':['Arial'],'text-size':12,'text-max-width':16},paint:{'text-color':'#ffdbb1','text-halo-color':'#302e34','text-halo-width':1.5}});
@@ -103,6 +113,7 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
       m.addLayer({ id: 'selected-border', type: 'line', source: 'selection', paint: { 'line-color': '#ffdc8d', 'line-width': 2.5 } });
       m.addLayer({ id: 'country-label', type: 'symbol', source: 'countries', maxzoom: 5, layout: { 'text-field': ['coalesce',['get','NAME_FR'],['get','ADMIN']], 'text-font': ['Arial'], 'text-size': ['interpolate',['linear'],['zoom'],1,10,4,15], 'text-max-width': 8 }, paint: { 'text-color': '#f3f2db', 'text-halo-color': '#33484d', 'text-halo-width': 1.4 } });
       m.addLayer({ id: 'region-label', type: 'symbol', source: 'regions', minzoom: 3.5, maxzoom: 12, layout: { 'text-field': ['coalesce',['get','name_fr'],['get','name']], 'text-font': ['Arial'], 'text-size': 11, 'text-transform': 'uppercase', 'text-letter-spacing': .05 }, paint: { 'text-color': '#e9edd6', 'text-halo-color': '#435754', 'text-halo-width': 1.4 } });
+      m.addLayer({id:'territory-label',type:'symbol',source:'territories',minzoom:3.5,layout:{'text-field':['get','control_label'],'text-font':['Arial'],'text-size':11,'text-max-width':14},paint:{'text-color':'#ffffff','text-halo-color':'#142b3b','text-halo-width':1.6}});
       const cityFilter: ml.FilterSpecification = ['any',['==',['get','REGION_RANK'],1],['all',['==',['get','FEATURECLA'],'Admin-0 capital'],['==',['get','REGION_ID'],null]]] as ml.FilterSpecification;
       m.addLayer({ id: 'city-dot', type: 'circle', source: 'cities', filter: cityFilter, paint: { 'circle-radius': ['case',['==',['get','FEATURECLA'],'Admin-0 capital'],4,3], 'circle-color': '#f2f4dc', 'circle-stroke-color': '#203b43', 'circle-stroke-width': 1.2 } });
       m.addLayer({ id: 'city-label', type: 'symbol', source: 'cities', minzoom: 4.5, filter: cityFilter, layout: { 'text-field': ['get','NAME'], 'text-font': ['Arial'], 'text-size': 12, 'text-anchor': 'top', 'text-offset': [0,.7] }, paint: { 'text-color': '#f5f5dd', 'text-halo-color': '#334b4d', 'text-halo-width': 1.5 } });
@@ -112,15 +123,17 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
       m.addLayer({id:'military-type-icon',type:'symbol',source:'military-units',layout:{visibility:'none','icon-image':['get','icon'],'icon-size':.65,'icon-allow-overlap':true,'icon-ignore-placement':true}});
       m.addLayer({id:'military-mission-dot',type:'circle',source:'military-missions',layout:{visibility:'none'},paint:{'circle-radius':11,'circle-color':'#c95743','circle-opacity':.8,'circle-stroke-color':'#ffd4a5','circle-stroke-width':2}});
       m.addLayer({id:'military-mission-label',type:'symbol',source:'military-missions',layout:{visibility:'none','text-field':['get','label'],'text-font':['Arial'],'text-size':12,'text-anchor':'bottom','text-offset':[0,-1.2],'text-allow-overlap':true},paint:{'text-color':'#ffdbb1','text-halo-color':'#302e34','text-halo-width':1.5}});
-      const routeOpacity=expression(['interpolate',['linear'],['zoom'],2,['get','overview'],5,['get','opacity']]);
-      m.addLayer({id:'operation-route-outline',type:'line',source:'operation-routes',filter:['==',['get','kind'],'route'],layout:{visibility:'none','line-cap':'round'},paint:{'line-color':'#112533','line-width':['case',['get','selected'],5,3],'line-opacity':routeOpacity}});
-      m.addLayer({id:'operation-route',type:'line',source:'operation-routes',filter:['==',['get','kind'],'route'],layout:{visibility:'none','line-cap':'round'},paint:{'line-color':['get','color'],'line-width':['case',['get','selected'],2.6,1.5],'line-opacity':routeOpacity,'line-dasharray':[2.5,2]}});
-      m.addLayer({id:'operation-destination',type:'circle',source:'operation-routes',filter:['==',['get','kind'],'destination'],layout:{visibility:'none'},paint:{'circle-color':'#102333','circle-radius':['case',['get','selected'],5,3],'circle-opacity':routeOpacity,'circle-stroke-color':['get','color'],'circle-stroke-opacity':routeOpacity,'circle-stroke-width':2}});
-      m.addLayer({id:'operation-place-dot',type:'circle',source:'operation-places',layout:{visibility:'none'},paint:{'circle-radius':['case',['==',['get','kind'],'base'],7,2.5],'circle-color':'#102333','circle-stroke-width':1.5,'circle-stroke-color':['get','color']}});
+      // Trajets : uniquement pour l’unité sélectionnée ou survolée.
+      m.addLayer({id:'operation-route-outline',type:'line',source:'operation-routes',filter:routeFilter(-1),layout:{visibility:'none','line-cap':'round'},paint:{'line-color':'#112533','line-width':5,'line-opacity':.9}});
+      m.addLayer({id:'operation-route',type:'line',source:'operation-routes',filter:routeFilter(-1),layout:{visibility:'none','line-cap':'round'},paint:{'line-color':['get','color'],'line-width':2.6,'line-opacity':.95,'line-dasharray':[2.5,2]}});
+      m.addLayer({id:'operation-destination',type:'circle',source:'operation-routes',filter:destinationFilter(-1),layout:{visibility:'none'},paint:{'circle-color':'#102333','circle-radius':5,'circle-stroke-color':['get','color'],'circle-stroke-width':2}});
+      // Villes : point clair cerclé de la couleur du pays ; ville occupée remplie de la couleur de l’occupant.
+      m.addLayer({id:'operation-place-dot',type:'circle',source:'operation-places',layout:{visibility:'none'},paint:{'circle-radius':['case',['==',['get','kind'],'base'],7,['to-boolean',['get','occupied']],5.5,4],'circle-color':['case',['==',['get','kind'],'base'],'#102333',['to-boolean',['get','occupied']],['get','color'],'#eef2f4'],'circle-stroke-width':['case',['to-boolean',['get','occupied']],2,1.8],'circle-stroke-color':['case',['to-boolean',['get','occupied']],'#ffffff',['get','color']]}});
       m.addLayer({id:'operation-place-icon',type:'symbol',source:'operation-places',filter:['==',['get','kind'],'base'],layout:{visibility:'none','icon-image':['get','icon'],'icon-size':.25,'icon-allow-overlap':true,'icon-ignore-placement':true}});
-      m.addLayer({id:'operation-dot',type:'circle',source:'operation-entities',layout:{visibility:'none','circle-sort-key':['-',0,['get','priority']]},paint:{'circle-radius':['case',['get','selected'],15,12],'circle-color':'#102333','circle-opacity':.96,'circle-stroke-width':['case',['get','selected'],2.8,1.8],'circle-stroke-color':['get','rim']}});
-      m.addLayer({id:'operation-icon',type:'symbol',source:'operation-entities',layout:{visibility:'none','symbol-sort-key':['get','priority'],'icon-image':['get','icon'],'icon-size':.39,'icon-padding':1,'text-field':['get','count_label'],'text-font':['Arial'],'text-size':11,'text-anchor':'top','text-offset':[0,1.22],'text-optional':true,'text-padding':1},paint:{'text-color':'#ffffff','text-halo-color':'#102333','text-halo-width':2}});
-      m.addLayer({id:'operation-label',type:'symbol',source:'operation-places',filter:['!=',['get','kind'],'group'],minzoom:4.5,layout:{visibility:'none','text-field':['get','label'],'text-font':['Arial'],'text-size':11,'text-anchor':'top','text-offset':[0,1.8],'text-max-width':15},paint:{'text-color':'#e3edf3','text-halo-color':'#102333','text-halo-width':2}});
+      // Unités : disque teinté selon le camp (bleu nous, rouge ennemi, vert allié), nom du pays sous les unités étrangères.
+      m.addLayer({id:'operation-dot',type:'circle',source:'operation-entities',layout:{visibility:'none','circle-sort-key':['-',0,['get','priority']]},paint:{'circle-radius':['case',['get','selected'],15,12],'circle-color':['get','fill'],'circle-opacity':.97,'circle-stroke-width':['case',['get','selected'],2.8,2],'circle-stroke-color':['get','rim']}});
+      m.addLayer({id:'operation-icon',type:'symbol',source:'operation-entities',layout:{visibility:'none','symbol-sort-key':['get','priority'],'icon-image':['get','icon'],'icon-size':.39,'icon-padding':1,'text-field':['get','count_label'],'text-font':['Arial'],'text-size':11,'text-anchor':'top','text-offset':[0,1.22],'text-optional':true,'text-padding':1},paint:{'text-color':['get','text_color'],'text-halo-color':'#102333','text-halo-width':2}});
+      m.addLayer({id:'operation-label',type:'symbol',source:'operation-places',filter:['all',['!=',['get','kind'],'group'],['!',['to-boolean',['get','battle']]]],minzoom:4.5,layout:{visibility:'none','text-field':['get','label'],'text-font':['Arial'],'text-size':11,'text-anchor':'top','text-offset':[0,1.1],'text-max-width':15},paint:{'text-color':['coalesce',['get','label_color'],'#e3edf3'],'text-halo-color':'#102333','text-halo-width':2}});
       m.addLayer({id:'operation-detail',type:'symbol',source:'operation-entities',layout:{visibility:'none','symbol-sort-key':['get','priority'],'text-field':['step',['zoom'],['get','overview_label'],4.5,['get','detail_label']],'text-font':['Arial'],'text-size':11,'text-anchor':'bottom','text-offset':[0,-1.48],'text-ignore-placement':true},paint:{'text-color':['get','activity_color'],'text-halo-color':'#102333','text-halo-width':2}});
       m.addLayer({id:'operation-strike-route',type:'line',source:'operation-missions',filter:['==',['get','kind'],'planned'],layout:{visibility:'none'},paint:{'line-color':'#ffe096','line-width':1.7,'line-opacity':.8,'line-dasharray':[1,2]}},'operation-place-dot');
       m.addLayer({id:'operation-strike-trail',type:'line',source:'operation-missions',filter:['==',['get','kind'],'trail'],layout:{visibility:'none','line-cap':'round'},paint:{'line-color':'#ffa353','line-width':3.5,'line-blur':.65}});
@@ -128,10 +141,10 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
       m.addLayer({id:'operation-mission-dot',type:'circle',source:'operation-missions',filter:['in',['get','kind'],['literal',['target','result']]],layout:{visibility:'none'},paint:{'circle-color':'#202c34','circle-radius':5,'circle-stroke-color':['get','color'],'circle-stroke-width':2}});
       m.addLayer({id:'operation-mission-icon',type:'symbol',source:'operation-missions',filter:['==',['get','kind'],'flight'],layout:{visibility:'none','icon-image':unitImageId('projectile'),'icon-size':.57,'icon-rotate':['get','bearing'],'icon-rotation-alignment':'map','icon-allow-overlap':true,'icon-ignore-placement':true}});
       m.addLayer({id:'operation-mission-label',type:'symbol',source:'operation-missions',filter:['has','label'],layout:{visibility:'none','symbol-sort-key':['get','priority'],'text-field':['get','label'],'text-font':['Arial'],'text-size':12,'text-radial-offset':1.15,'text-variable-anchor':['right','left','top','bottom'],'text-ignore-placement':true},paint:{'text-color':['get','color'],'text-halo-color':'#172831','text-halo-width':2}});
-      m.addLayer({id:'city-battle-dot',type:'circle',source:'city-battles',layout:{visibility:'none'},paint:{'circle-color':'#a74436','circle-radius':14,'circle-opacity':.75,'circle-stroke-color':'#ffd498','circle-stroke-width':2}});
+      m.addLayer({id:'city-battle-dot',type:'circle',source:'city-battles',layout:{visibility:'none'},paint:{'circle-color':['get','color'],'circle-radius':10,'circle-opacity':.9,'circle-stroke-color':'#102333','circle-stroke-width':1.5}});
       for(let progress=0;progress<=100;progress+=5){const canvas=document.createElement('canvas');canvas.width=52;canvas.height=52;const ctx=canvas.getContext('2d');if(!ctx)continue;ctx.lineWidth=5;ctx.strokeStyle='#553b36';ctx.beginPath();ctx.arc(26,26,21,0,Math.PI*2);ctx.stroke();if(progress>0){ctx.strokeStyle='#ffd080';ctx.lineCap='round';ctx.beginPath();ctx.arc(26,26,21,-Math.PI/2,-Math.PI/2+Math.PI*2*progress/100);ctx.stroke();}m.addImage(`battle-progress-${progress}`,ctx.getImageData(0,0,52,52),{pixelRatio:1});}
-      m.addLayer({id:'city-battle-progress',type:'symbol',source:'city-battles',layout:{visibility:'none','icon-image':['concat','battle-progress-',['to-string',['get','progress_step']]],'icon-allow-overlap':true,'icon-ignore-placement':true}});
-      m.addLayer({id:'city-battle-label',type:'symbol',source:'city-battles',layout:{visibility:'none','text-field':['get','label'],'text-font':['Arial'],'text-size':11,'text-anchor':'bottom','text-offset':[0,-2],'text-allow-overlap':false},paint:{'text-color':'#ffdea9','text-halo-color':'#182c31','text-halo-width':2}});
+      m.addLayer({id:'city-battle-progress',type:'symbol',source:'city-battles',layout:{visibility:'none','icon-image':['concat','battle-progress-',['to-string',['get','progress_step']]],'icon-size':.62,'icon-allow-overlap':true,'icon-ignore-placement':true,'text-field':'⚔','text-font':['Arial'],'text-size':12,'text-allow-overlap':true,'text-ignore-placement':true},paint:{'text-color':'#ffffff'}});
+      m.addLayer({id:'city-battle-label',type:'symbol',source:'city-battles',layout:{visibility:'none','text-field':['get','label'],'text-font':['Arial'],'text-size':11,'text-anchor':'top','text-offset':[0,1.5],'text-allow-overlap':false},paint:{'text-color':'#ffdea9','text-halo-color':'#182c31','text-halo-width':2}});
       m.addLayer({id:'war-summary-dot',type:'circle',source:'war-summaries',layout:{visibility:'none'},paint:{'circle-color':'#754d36','circle-radius':14,'circle-stroke-color':'#e7bc7b','circle-stroke-width':2,'circle-translate':[0,-58],'circle-translate-anchor':'viewport'}});
       m.addLayer({id:'war-summary-marker',type:'symbol',source:'war-summaries',layout:{visibility:'none','text-field':['get','label'],'text-font':['Arial'],'text-size':14,'text-anchor':'bottom','text-offset':[0,-3.5],'text-allow-overlap':true},paint:{'text-color':'#ffe2ac','text-halo-color':'#122b34','text-halo-width':3}});
       m.addLayer({id:'revolt-dot',type:'circle',source:'revolts',paint:{'circle-color':'#df9244','circle-radius':12,'circle-stroke-color':'#ffe5b7','circle-stroke-width':2}});
@@ -184,11 +197,50 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
       const kind = hit.source as Kind; const feature = p.data[kind].features.find(f => f.properties?.id === hit.properties.id);
       if (feature) p.onSelect({ kind, feature, name: placeName(kind, feature.properties || {}), country: countryName(kind, feature.properties || {}) });
     });
+    const hoverPopup=new ml.Popup({closeButton:false,closeOnClick:false,className:'map-hover',offset:18,maxWidth:'260px'});
+    const setHovered=(id:number)=>{
+      if(hoveredGroup.current===id)return;
+      hoveredGroup.current=id;
+      m.setFilter('operation-route-outline',routeFilter(id));m.setFilter('operation-route',routeFilter(id));m.setFilter('operation-destination',destinationFilter(id));
+    };
+    // Fiche au survol : pays, camp et état de l’unité, de la ville ou du siège pointé.
+    const hoverCard=(point:ml.MapMouseEvent['point']):{html:string;at:Point;group?:number}|undefined=>{
+      const p=current.current,o=p.operations;
+      if(p.mode!=='military'||!o?.initialized)return;
+      const enemies=new Set(o.campaigns.filter(c=>c.active&&(c.a===p.playerCode||c.b===p.playerCode)).map(c=>c.a===p.playerCode?c.b:c.a));
+      const allies=new Set(p.allies||[]);
+      const side=(code:string)=>code===p.playerCode?['us','Vos forces']:enemies.has(code)?['enemy','Ennemi']:allies.has(code)?['ally','Allié']:['neutral','Neutre'];
+      const country=(code:string)=>{const f=p.data.countries.features.find(v=>v.properties?.ADM0_A3===code);return f?placeName('countries',f.properties||{}):code;};
+      const head=(code:string,title:string)=>{const [cls,label]=side(code);return `<header class="${cls}"><span>${countryFlag(code)}</span><div><strong>${escapeHtml(title)}</strong><small>${escapeHtml(country(code))} · ${label}</small></div></header>`;};
+      const line=(label:string,value:string)=>`<p><span>${escapeHtml(label)}</span><b>${escapeHtml(value)}</b></p>`;
+      const regionName=(id:number|null|undefined)=>{if(id==null)return '';const f=p.data.regions.features.find(r=>Number(r.properties?.id)===id);return f?placeName('regions',f.properties||{}):'';};
+      const siege=(b:CityBattle)=>{const progress=Math.max(0,Math.min(100,Math.round(b.siege_hours/24*100)));return line('Assaillant',`${country(b.attacker)} · ${troopCount(b.attackers)}`)+line('Défenseur',`${country(b.defender)} · ${troopCount(b.defenders)}`)+line('Siège',b.capture_hours==null?'assaut bloqué':`${progress} %`);};
+      const hits=m.queryRenderedFeatures(point,{layers:[...troopLayers,'city-battle-dot','city-battle-progress','operation-place-dot','operation-label']});
+      const groupHit=hits.find(f=>f.properties.kind==='group');
+      if(groupHit){
+        const g=o.groups.find(v=>v.id===Number(groupHit.properties.id));if(!g)return;
+        const destination=g.destination?regionName(g.destination_region)||'position ciblée':'';
+        return {group:g.id,at:(groupHit.geometry.type==='Point'?groupHit.geometry.coordinates:g.position) as Point,html:head(g.country,g.name)+line(branches[g.branch]||g.branch,`${troopCount(g.personnel)} militaires`)+(g.branch!=='infantry'?line('Matériel',String(Math.round(g.equipment))):'')+line('État',operationStatus[g.status]||g.status)+(destination?line('Destination',destination):'')};
+      }
+      const battleHit=hits.find(f=>f.source==='city-battles');
+      if(battleHit){const b=(o.battles||[]).find(v=>v.id===Number(battleHit.properties.id));if(b)return {at:b.position,html:head(b.defender,`Siège de ${b.name}`)+siege(b)};}
+      const placeHit=hits.find(f=>f.properties.kind==='city'||f.properties.kind==='base');
+      if(placeHit?.properties.kind==='city'){
+        const c=o.cities.find(v=>v.id===Number(placeHit.properties.id));if(!c)return;
+        const controller=c.controlled_by||c.country,battle=(o.battles||[]).find(b=>b.city===c.id&&b.status==='active');
+        return {at:c.position,html:head(c.country,c.name)+line('Population',Math.round(c.population).toLocaleString('fr-FR'))+(controller!==c.country?line('Occupée par',country(controller)):'')+(battle?siege(battle):'')};
+      }
+      if(placeHit?.properties.kind==='base'){const b=o.bases.find(v=>v.id===Number(placeHit.properties.id));if(b)return {at:b.position,html:head(b.country,b.name)+line('Base','état '+Math.round(b.health)+' %')};}
+    };
     m.on('mousemove', e => {
       if(!m.getLayer('country-fill'))return;
       const p=current.current;
-      m.getCanvas().style.cursor=p.mode==='military'&&p.commandGroup!=null?'crosshair':m.queryRenderedFeatures(e.point,{layers:['country-fill','city-dot']}).length?'pointer':'';
+      const card=hoverCard(e.point);
+      setHovered(card?.group??-1);
+      if(card){hoverPopup.setLngLat(card.at).setHTML(`<div class="map-hover-card">${card.html}</div>`);if(!hoverPopup.isOpen())hoverPopup.addTo(m);}else if(hoverPopup.isOpen())hoverPopup.remove();
+      m.getCanvas().style.cursor=p.mode==='military'&&p.commandGroup!=null?'crosshair':card||m.queryRenderedFeatures(e.point,{layers:['country-fill','city-dot']}).length?'pointer':'';
     });
+    m.getCanvas().addEventListener('mouseleave',()=>{hoverPopup.remove();setHovered(-1);});
     m.on('contextmenu', e => {
       e.originalEvent.preventDefault();
       if (!m.getLayer('country-fill')) return;
@@ -220,7 +272,7 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
   }, [loaded, props.playerCode, props.data]);
   useEffect(()=>{
     const m=map.current;if(!loaded||!m)return;
-    const features=(props.territorialControls||[]).flatMap(control=>{const feature=props.data.regions.features.find(f=>Number(f.properties?.id)===control.region_id);if(!feature||!control.occupied&&control.owner===feature.properties?.adm0_a3)return [];const owner=props.data.countries.features.find(f=>f.properties?.ADM0_A3===control.owner);const name=owner?placeName('countries',owner.properties||{}):control.owner;return [{...feature,properties:{...feature.properties,occupied:control.occupied,owner_code:control.owner,is_player:control.owner===props.playerCode,control_label:`${control.name} · ${name}${control.occupied?' (occupation)':''}`}}];});
+    const features=(props.territorialControls||[]).flatMap(control=>{const feature=props.data.regions.features.find(f=>Number(f.properties?.id)===control.region_id);if(!feature||!control.occupied&&control.owner===feature.properties?.adm0_a3)return [];const owner=props.data.countries.features.find(f=>f.properties?.ADM0_A3===control.owner);const name=owner?placeName('countries',owner.properties||{}):control.owner;return [{...feature,properties:{...feature.properties,occupied:control.occupied,owner_code:control.owner,owner_color:countryColor(owner?.properties?.id),is_player:control.owner===props.playerCode,control_label:control.occupied?`${control.name}\nOccupée par ${name}`:`${control.name}\nAnnexée par ${name}`}}];});
     (m.getSource('territories') as ml.GeoJSONSource).setData({type:'FeatureCollection',features});
     const controls=new Map((props.territorialControls||[]).map(c=>[c.region_id,c.occupied?c.original:c.owner]));
     const fullyTransferred=props.data.countries.features.filter(country=>{const code=String(country.properties?.ADM0_A3||'');const regions=props.data.regions.features.filter(r=>r.properties?.adm0_a3===code);return regions.length>0&&regions.every(r=>controls.has(Number(r.properties?.id))&&controls.get(Number(r.properties?.id))!==code);}).map(c=>String(c.properties?.ADM0_A3));
@@ -258,7 +310,7 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
     const regularRegions = expression(['!', ['in', ['get','adm0_a3'], ['literal',compact]]]);
     m.setFilter('region-border', regularRegions);
     m.setFilter('region-label', regularRegions);
-    m.setFilter('territory-border', expression(['all',['==',['get','occupied'],false],regularRegions]));
+    m.setFilter('territory-border', expression(['all',['==',['get','occupied'],false],['get','is_player'],regularRegions]));
     m.setFilter('territory-occupation-border', expression(['all',['==',['get','occupied'],true],regularRegions]));
     const compactSet = new Set(compact);
     const largestCities = new Map<string, { id: number; population: number }>();
@@ -296,7 +348,14 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
     }
     m.setPaintProperty('region-fill','fill-opacity', props.mode === 'regions' ? expression(['case',regularRegions,.85,0]) : 0);
     m.setPaintProperty('region-fill','fill-color',colors);
-    m.setPaintProperty('territory-fill','fill-color',expression(['case',['get','occupied'],'#cf895b',['get','is_player'],'#c7cb69','#618caf']));
+    // Classique / provinces : un territoire pris prend la couleur de son nouveau maître ; ailleurs seules les hachures restent.
+    m.setPaintProperty('territory-fill','fill-color',expression(['get','owner_color']));
+    m.setPaintProperty('territory-fill','fill-opacity',props.mode==='military'||props.mode==='political'||props.mode==='regions'?.95:detailed?.35:0);
+    const militaryOps=props.mode==='military'&&!!props.operations?.initialized;
+    // Les villes de la couche opérationnelle remplacent les points de fond (toujours cliquables).
+    m.setPaintProperty('city-dot','circle-opacity',militaryOps?0:1);m.setPaintProperty('city-dot','circle-stroke-opacity',militaryOps?0:1);
+    m.setPaintProperty('city-label','text-opacity',militaryOps?0:1);
+    show('enemy-border',props.mode!=='military');
     m.setPaintProperty('player-fill','fill-opacity',props.mode==='military'?0:.12);
     m.setPaintProperty('selected-fill','fill-opacity',props.mode==='military'?.06:.3);
     show('military-front-fill',false);
@@ -361,6 +420,13 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
     m.setPaintProperty('region-fill','fill-opacity',.95);
     m.setPaintProperty('territory-fill','fill-color',affiliation(['get','owner_code']));
   },[loaded,remoteLoaded,props.mode,props.regionsVisible,props.citiesVisible,props.economicMetric,props.diplomaticMetric,props.operations?.initialized,props.data,props.playerCode,props.territorialControls,militaryWarSignature,alliesSignature]);
+  // Contour rouge des pays en guerre contre nous, visible sur toutes les cartes non militaires.
+  useEffect(()=>{
+    const m=map.current;if(!m||!loaded)return;
+    const enemies=new Set((props.operations?.campaigns||[]).filter(c=>c.active&&(c.a===props.playerCode||c.b===props.playerCode)).map(c=>c.a===props.playerCode?c.b:c.a));
+    for(const front of props.military?.fronts||[])if(front.status==='active')enemies.add(front.target);
+    m.setFilter('enemy-border',expression(['in',['get','ADM0_A3'],['literal',[...enemies]]]));
+  },[loaded,props.playerCode,militaryWarSignature]);
   useEffect(()=>{
     if(props.mode==='military'&&props.operations?.initialized)return;
     unitMotion.current=new UnitMotion();
@@ -373,6 +439,7 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
     const belligerents=new Set(o.campaigns.filter(c=>c.active).flatMap(c=>[c.a,c.b]));
     const allies=new Set(props.allies||[]);
     const color=(country:string)=>country===props.playerCode?'#448ff0':enemies.has(country)?'#ef5b55':allies.has(country)?'#50b879':'#98a1ac';
+    const fill=(country:string)=>country===props.playerCode?'#1b3f6e':enemies.has(country)?'#6a2326':allies.has(country)?'#1e4c34':'#2e3944';
     const names=new Map<string,string>(props.data.countries.features.map(f=>[String(f.properties?.ADM0_A3||''),placeName('countries',f.properties||{})] as const));
     const name=(code:string)=>names.get(code)||({VUT:'Vanuatu',NRU:'Nauru',RUS:'Russie',UKR:'Ukraine'} as Record<string,string>)[code]||code;
     const features:FeatureCollection['features']=[],places:FeatureCollection['features']=[];
@@ -407,21 +474,20 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
       const isFiring=firing.has(g.id),isFighting=g.status==='attacking'||g.status==='defending';
       const moving=g.destination&&g.status==='moving';
       const detail=isFiring?'Salve engagée':g.status==='firing'?'Réarmement':moving&&g.attack_target?'Approche de la cible':operationStatus[g.status]||g.status;
-      const active=Boolean(isFiring||isFighting||moving||g.status==='awaiting_fuel');
       const activityColor=isFiring?'#ffe096':isFighting?'#ffd3a9':g.status==='awaiting_fuel'?'#f9c9a1':'#e0f0ff';
       const stacked=groupsAtPosition.get(g.position.join(','))??1;
       const count=troopCount(g.personnel);
-      const countLabel=stacked>1?`${count} · ${stacked} groupes`:count;
-      feature.properties={...feature.properties,priority,rim:selected?'#fff':isFiring?'#ffe096':color(g.country),activity_color:activityColor,count_label:countLabel,overview_label:selected?detail:'',detail_label:selected||active?detail:''};
+      const countLabel=(own?'':name(g.country)+' · ')+(stacked>1?`${count} ×${stacked}`:count);
+      feature.properties={...feature.properties,priority,fill:fill(g.country),text_color:own?'#ffffff':enemies.has(g.country)?'#ffc4bd':allies.has(g.country)?'#c6efd6':'#dfe4ea',rim:selected?'#fff':isFiring?'#ffe096':color(g.country),activity_color:activityColor,count_label:countLabel,overview_label:selected?detail:'',detail_label:selected||own&&(isFiring||isFighting)?detail:''};
       const routeColor=g.attack_target?'#ffc995':g.status==='awaiting_fuel'?'#c8cdd2':own?'#9ed9ff':color(g.country);
-      const routeStyle={color:routeColor,selected,overview:selected ? .95 : own ? .4 : 0,opacity:selected ? .95 : own ? .75 : .45};
+      const routeStyle={color:routeColor,selected,group:g.id};
       return {g,feature,routeStyle};
     });
     const activeBattles=new Map((o.battles||[]).filter(b=>b.status==='active').map(b=>[b.city,b]));
     for(const c of o.cities.filter(c=>visibleCountry(c.country)||visibleCountry(c.controlled_by||c.country))){
       const controller=c.controlled_by||c.country,battle=activeBattles.get(c.id),occupied=controller!==c.country;
-      const state=battle?' · EN COMBATS':occupied?` · OCCUPÉE (${name(controller)})`:'';
-      add('city',c.id,controller,c.position,c.name+state,battle?'⚔':occupied?'⚑':'◎');
+      const city=add('city',c.id,occupied?controller:c.country,c.position,occupied?`⚑ ${c.name}`:c.name,battle?'⚔':occupied?'⚑':'◎');
+      city.properties={...city.properties,occupied,battle:!!battle,label_color:occupied?(controller===props.playerCode?'#bcd8ff':enemies.has(controller)?'#ffc4bd':'#f3e2c3'):'#e3edf3'};
     }
     const placeKey=JSON.stringify(places);
     if(placeKey!==placesSignature.current){(m.getSource('operation-places') as ml.GeoJSONSource).setData({type:'FeatureCollection',features:places});placesSignature.current=placeKey;}
@@ -477,12 +543,13 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
     // Anciennes sauvegardes : à défaut, la première bataille urbaine de la guerre.
     const firstAction=(c:Campaign)=>c.first_action??(o.battles||[]).filter(b=>b.campaign===c.id).sort((a,b)=>a.started_hour-b.started_hour||a.id-b.id)[0]?.position;
     (m.getSource('war-summaries') as ml.GeoJSONSource).setData({type:'FeatureCollection',features:o.campaigns.filter(c=>c.active&&(c.a===props.playerCode||c.b===props.playerCode)).flatMap(c=>{const position=firstAction(c);return position?[{type:'Feature' as const,geometry:{type:'Point' as const,coordinates:position},properties:{campaign:c.id,label:`⚔ ${name(c.a)} / ${name(c.b)}`}}]:[];})});
-    (m.getSource('city-battles') as ml.GeoJSONSource).setData({type:'FeatureCollection',features:(o.battles||[]).filter(b=>b.status==='active').map(b=>{const progress=Math.max(0,Math.min(100,Math.round(b.siege_hours/24*100)));return {type:'Feature' as const,geometry:{type:'Point' as const,coordinates:b.position},properties:{progress_step:Math.round(progress/5)*5,label:`⚔ ${b.name} · ${troopCount(b.attackers)} / ${troopCount(b.defenders)} · ${b.capture_hours==null?'assaut bloqué':`assaut ${progress} %`}`}};})});
+    (m.getSource('city-battles') as ml.GeoJSONSource).setData({type:'FeatureCollection',features:(o.battles||[]).filter(b=>b.status==='active').map(b=>{const progress=Math.max(0,Math.min(100,Math.round(b.siege_hours/24*100)));return {type:'Feature' as const,geometry:{type:'Point' as const,coordinates:b.position},properties:{id:b.id,color:color(b.attacker),progress_step:Math.round(progress/5)*5,label:`Siège de ${b.name} · ${b.capture_hours==null?'bloqué':`${progress} %`}`}};})});
     const regionIndex=new Map(props.data.regions.features.map(f=>[Number(f.properties?.id),f] as const));
     const fronts:FeatureCollection['features']=o.campaigns.filter(c=>c.active).flatMap(c=>[...new Set([...(c.front_regions||[]),...c.occupied])].flatMap(id=>{
       const f=regionIndex.get(id),control=props.territorialControls?.find(v=>v.region_id===id);
       const owner=control?.owner,contested=!!control?.occupied&&o.cities.some(v=>v.region_id===id&&(v.controlled_by||v.country)!==owner);
-      return f?[{...f,properties:{...f.properties,status:control?.occupied&&!contested?'occupied':'active',foreign_label:contested?'⚔ Province disputée':control?.occupied?`⚑ ${name(control.owner)} · occupée`:`⚔ ${name(c.a)} / ${name(c.b)}`}}]:[];
+      // Seules les provinces disputées portent une étiquette ; l’occupation se lit aux hachures.
+      return f?[{...f,properties:{...f.properties,status:control?.occupied&&!contested?'occupied':'active',...(contested?{foreign_label:'⚔ Combats en cours'}:{})}}]:[];
     }));
     (m.getSource('military-fronts') as ml.GeoJSONSource).setData({type:'FeatureCollection',features:fronts});
     return ()=>{cancelAnimationFrame(frame);document.removeEventListener('visibilitychange',visibility);};
