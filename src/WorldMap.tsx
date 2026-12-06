@@ -426,20 +426,26 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
     const placeKey=JSON.stringify(places);
     if(placeKey!==placesSignature.current){(m.getSource('operation-places') as ml.GeoJSONSource).setData({type:'FeatureCollection',features:places});placesSignature.current=placeKey;}
     // Geographic positions only: camera movement never relocates a marker.
-    let frame=0,lastFrame=0,lastRoute='',movingUnits=true,movingStrikes=true;
+    let frame=0,lastFrame=0,lastPositions='',movingUnits=true,movingStrikes=true;
     const drawUnits=(now:number)=>{
-      const routes:FeatureCollection['features']=[];let animating=false;
-      for(const {g,feature,routeStyle} of markers){
-        const position=unitMotion.current.point(g.id,now);
+      // Chaque setData fait recalculer toute la couche par MapLibre : on ne renvoie les unités
+      // et les trajets que si une position affichée a réellement bougé (≈ 100 m près).
+      const positions=markers.map(({g})=>unitMotion.current.point(g.id,now));
+      const key=positions.map(([x,y])=>`${x.toFixed(3)},${y.toFixed(3)}`).join(';');
+      const animating=props.running!==false&&markers.some(({g})=>unitMotion.current.moving(g.id,now));
+      if(key===lastPositions)return animating;
+      lastPositions=key;
+      const routes:FeatureCollection['features']=[];
+      markers.forEach(({g,feature,routeStyle},i)=>{
+        const position=positions[i];
         feature.geometry={type:'Point',coordinates:position};
-        animating=animating||(props.running!==false&&unitMotion.current.moving(g.id,now));
         if(g.destination){
           routes.push({type:'Feature',geometry:routeGeometry(position,g.destination),properties:{...routeStyle,kind:'route'}});
           routes.push({type:'Feature',geometry:{type:'Point',coordinates:g.destination},properties:{...routeStyle,kind:'destination'}});
         }
-      }
+      });
       (m.getSource('operation-entities') as ml.GeoJSONSource).setData({type:'FeatureCollection',features});
-      const routeKey=JSON.stringify(routes);if(routeKey!==lastRoute){(m.getSource('operation-routes') as ml.GeoJSONSource).setData({type:'FeatureCollection',features:routes});lastRoute=routeKey;}
+      (m.getSource('operation-routes') as ml.GeoJSONSource).setData({type:'FeatureCollection',features:routes});
       return animating;
     };
     const draw=(now:number)=>{
@@ -454,7 +460,8 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
     const animate=(now:number)=>{
       frame=0;
       if(document.hidden)return;
-      const interval=markers.length>80?33:16.7;
+      // 20 images/s suffisent pour des pions stratégiques ; 10 au-delà de 80 groupes.
+      const interval=markers.length>80?100:50;
       if(now-lastFrame>=interval){lastFrame=now;if(!draw(now))return;}
       frame=requestAnimationFrame(animate);
     };

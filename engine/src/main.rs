@@ -25,7 +25,7 @@ mod fronts;
 mod military_ai;
 mod country_ai;
 mod world_ai;
-mod war_reports;mod war_economy;mod spatial;
+mod war_reports;mod war_economy;mod spatial;mod provinces;
 use axum::{
     Json, Router,
     extract::{Path, State},
@@ -75,6 +75,7 @@ struct AppState {
     save_path: PathBuf,
 }
 type ApiResult = Result<Json<Value>, (StatusCode, Json<Value>)>;
+const AUTOSAVE_INTERVAL: Duration = Duration::from_secs(30);
 
 fn snapshot(runtime: &Runtime) -> Json<Value> {
     let economy_view=runtime.game.economy.as_ref().map(|e|{
@@ -151,8 +152,10 @@ async fn get_game(State(state): State<AppState>,headers:HeaderMap) -> Response {
     let tag=format!("\"{}-{}-{}-{}-{}-{}-{:?}\"",runtime.engine_id,runtime.game.revision,runtime.saved,runtime.idle_paused,runtime.persistence_error.is_some(),runtime.saving || runtime.save_requested,runtime.last_saved_hour);
     if headers.get("if-none-match").and_then(|v|v.to_str().ok())==Some(tag.as_str()){return (StatusCode::NOT_MODIFIED,[("etag",tag)]).into_response();}
     if let Some((key,body))=&runtime.snapshot_cache{if key==&tag{return ([("content-type","application/json".to_owned()),("etag",tag)],body.clone()).into_response();}}
-    let copy=runtime.clone();drop(runtime);
-    let body=Bytes::from(serde_json::to_vec(&snapshot(&copy).0).expect("JSON snapshot serialization"));
+    // La vue JSON est déjà une copie indépendante : inutile de cloner toute la partie avant.
+    // Seule l'écriture du texte, la partie la plus longue, se fait hors du verrou.
+    let view=snapshot(&runtime).0;drop(runtime);
+    let body=Bytes::from(serde_json::to_vec(&view).expect("JSON snapshot serialization"));
     state.runtime.lock().unwrap().snapshot_cache=Some((tag.clone(),body.clone()));
     ([("content-type","application/json".to_owned()),("etag",tag)],body).into_response()
 }
@@ -414,13 +417,18 @@ async fn main() {
         std::env::var("GAMEGPT_SAVE")
             .unwrap_or_else(|_| format!("{}/../.game/save.json", env!("CARGO_MANIFEST_DIR"))),
     );
+    let aliases_path=std::env::var("GAMEGPT_REGION_ALIASES").unwrap_or_else(|_|format!("{}/../public/data/region-aliases.json",env!("CARGO_MANIFEST_DIR")));
+    let region_aliases=provinces::load(std::path::Path::new(&aliases_path));
     let mut game = Game::default();
     let mut warning = None;
     let mut migrated = false;
     if save_path.exists() {
+        // Les sauvegardes antérieures aux provinces simplifiées sont converties ici.
+        let mut provinces_migrated=false;
         match fs::read(&save_path)
             .ok()
-            .and_then(|b| serde_json::from_slice::<Game>(&b).ok())
+            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+            .and_then(|mut v| {provinces_migrated=provinces::remap(&mut v,&region_aliases);serde_json::from_value::<Game>(v).ok()})
         {
             Some(mut restored)
                 if [1, 2, 3].contains(&restored.schema_version)
@@ -440,6 +448,14 @@ async fn main() {
                     }) =>
             {
                 restored.running = false;
+                if provinces_migrated {
+                    let backup=save_path.with_extension("before-provinces.backup.json");
+                    if !backup.exists(){fs::copy(&save_path,&backup).expect("cannot back up save before province migration");}
+                    if let Some(nation)=restored.nation.as_mut(){
+                        for control in &mut nation.controls{if let Some(region)=regions.iter().find(|r|r.id==control.region_id){control.name=region.label();}}
+                    }
+                    migrated=true;
+                }
                 if restored.schema_version == 1
                     || (restored.country.is_some() && restored.economy.is_none())
                 {
@@ -553,6 +569,9 @@ async fn main() {
                 && !r.saved
                 && !r.saving && !r.save_requested
                 && r.last_saved_hour.is_none_or(|h|r.game.elapsed_hours<h||r.game.elapsed_hours.saturating_sub(h)>=336)
+                // En vitesse ×168, 336 heures passent en 2 s : au plus une sauvegarde automatique
+                // toutes les 30 s. Pause, sauvegarde manuelle et mise en veille enregistrent tout de suite.
+                && (r.last_saved_hour.is_none()||Instant::now().duration_since(r.last_save)>=AUTOSAVE_INTERVAL)
                 && (r.persistence_error.is_none()||Instant::now().duration_since(r.last_save)>=Duration::from_secs(30))
             {
                 persist(&clock_state, &mut r);

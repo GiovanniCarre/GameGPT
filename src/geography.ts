@@ -14,7 +14,7 @@ export function normalized(value: string) { return value.normalize('NFD').replac
 export function searchPlaces(index: Place[], query: string): Place[] {
   const q = normalized(query.trim());
   if (q.length < 2) return [];
-  return index.filter(p => normalized(p.name).includes(q) || normalized(p.country).includes(q) || ['name', 'name_en', 'NAME', 'ADMIN'].some(key => normalized(String(p.feature.properties?.[key] || '')).includes(q))).sort((a, b) => {
+  return index.filter(p => normalized(p.name).includes(q) || normalized(p.country).includes(q) || ['name', 'name_en', 'parts', 'NAME', 'ADMIN'].some(key => normalized(String(p.feature.properties?.[key] || '')).includes(q))).sort((a, b) => {
     const rank = (p: Place) => normalized(p.name) === q ? 0 : normalized(p.name).startsWith(q) ? 1 : 2;
     return rank(a) - rank(b) || (a.kind === 'countries' ? -1 : b.kind === 'countries' ? 1 : 0) || a.name.localeCompare(b.name);
   }).slice(0, 30);
