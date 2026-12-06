@@ -127,7 +127,7 @@ pub enum Action {
     Counterpowers {decision:crate::counterpowers::Decision},
     Alliance {decision:crate::alliances::Decision},
     MeetingTerritory {id:u64,region_id:u32,kind:String,amount:f64},
-    Meeting {target:String,kind:String,subject:String,delay:u64},
+    Meeting {target:String,kind:String,#[serde(default)]subject:String,#[serde(default)]delay:u64},
     MeetingDecision {id:u64,choice:String,delay:Option<u64>},
     ResetNotifications,
     Operations {decision:crate::operations::Decision},
@@ -234,14 +234,23 @@ impl Nation {
                 let label=match choice.as_str(){"followup"=>"point de suivi demandé dans 24 heures","archive"=>"dossier archivé",_=>"rapport pris en compte"};
                 self.log(hour,"presidency",format!("Intervention #{id} : {label}."));
             }
-            Action::Meeting{target,kind,subject,delay}=>{
-                if ![24,72,168,336].contains(&delay)||subject.trim().is_empty()||subject.chars().count()>160 {return Err("Objet ou délai du rendez-vous invalide.");}
-                let valid=match kind.as_str(){"country"=>self.relations.iter().any(|r|r.code==target),"party"=>self.parties.iter().any(|p|p.id==target),_=>false};
-                if !valid {return Err("Interlocuteur inconnu.");}
-                if self.meetings.iter().any(|m|m.target==target&&m.kind==kind&&["requested","accepted","postponed","ready","in_progress"].contains(&m.status.as_str())) {return Err("Un rendez-vous est déjà en cours avec cet interlocuteur.");}
+            Action::Meeting{target,kind,subject,..}=>{
+                // L’entretien commence immédiatement : plus de demande, d’échéance ni de confirmation.
+                let subject=subject.trim();
+                let subject=if subject.is_empty(){"Relations bilatérales et coopération".to_owned()}else{subject.chars().take(160).collect()};
+                let relation=match kind.as_str(){"country"=>self.relations.iter().find(|r|r.code==target).map(Relation::score),"party"=>self.parties.iter().find(|p|p.id==target).map(|p|p.relation),_=>None}.ok_or("Interlocuteur inconnu.")?;
+                if kind=="country"&&(self.wars.iter().any(|w|w.active&&w.target==target)||self.operations.fighting(&country.code,&target)){return Err("Le conflit empêche cette rencontre. Négociez d’abord un cessez-le-feu.");}
+                if relation < -45. {return Err("Votre interlocuteur refuse de vous recevoir : vos relations sont trop dégradées.");}
+                // Un rendez-vous déjà ouvert (anciennes sauvegardes comprises) est repris tel quel.
+                if let Some(open)=self.meetings.iter().find(|m|m.target==target&&m.kind==kind&&["requested","accepted","postponed","ready","in_progress"].contains(&m.status.as_str())){
+                    let (id,status)=(open.id,open.status.clone());
+                    if status!="in_progress"{self.meeting_decision(id,"begin",None,e,country,hour)?;}
+                    return Ok(());
+                }
                 if self.meetings.len()>=64 {if let Some(i)=self.meetings.iter().position(|m|!["requested","accepted","postponed","ready","in_progress"].contains(&m.status.as_str())){self.meetings.remove(i);}else{return Err("L’agenda contient déjà 64 rendez-vous en cours.");}}
-                let id=self.id();self.meetings.push(Meeting{id,target,kind,subject:subject.trim().into(),requested_hour:hour,response_hour:hour+12,hour:hour+delay,status:"requested".into(),dialogue:vec![],discussed:vec![]});
-                self.log(hour,"diplomacy","Demande de rendez-vous envoyée. Réponse sous douze heures.");
+                let id=self.id();self.meetings.push(Meeting{id,target,kind,subject,requested_hour:hour,response_hour:hour,hour,status:"ready".into(),dialogue:vec![],discussed:vec![]});
+                self.meeting_decision(id,"begin",None,e,country,hour)?;
+                self.log(hour,"diplomacy","Entretien ouvert.");
             }
             Action::Coalition{party,join}=>{
                 let p=self.parties.iter_mut().find(|p|p.id==party).ok_or("Parti inconnu.")?;
@@ -293,7 +302,8 @@ impl Nation {
                 if !["buy","sell"].contains(&kind.as_str())||!amount.is_finite()||amount<=0.||amount>e.gdp()*0.1{return Err("Offre invalide : montant positif, inférieur à 10 % de votre PIB.");}
                 if self.wars.iter().any(|w|w.target==target&&w.active)||self.operations.fighting(&country.code,&target){return Err("Un accord territorial nécessite la paix.");}
                 let r=self.relations.iter().find(|r|r.code==target).ok_or("Pays inconnu.")?;
-                if r.meeting_until<=hour||r.sanctions {return Err("Rencontrez le dirigeant et levez les sanctions avant de négocier un territoire.");}
+                // Les ventes et achats de régions ne demandent pas de rendez-vous préalable.
+                if r.sanctions {return Err("Levez les sanctions avant de négocier un territoire.");}
                 let region=regions.iter().find(|r|r.id==region_id).ok_or("Région inconnue.")?;
                 if self.owner(region)!=(if kind=="buy" {target.as_str()} else {country.code.as_str()}) {return Err("Le vendeur ne possède pas ce territoire.");}
                 if self.controls.iter().any(|c|c.region_id==region_id&&c.occupied){return Err("Une région occupée doit être négociée dans le traité de paix.");}
