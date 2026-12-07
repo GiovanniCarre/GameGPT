@@ -1,0 +1,28 @@
+/* Succès : bandeaux de déblocage et vitrine de l’écran titre. */
+.achievement-toasts{position:fixed;top:86px;left:50%;transform:translateX(-50%);z-index:95;display:flex;flex-direction:column;gap:8px;pointer-events:none}
+.achievement-toast{pointer-events:auto;display:flex;align-items:center;gap:13px;min-width:320px;max-width:min(440px,calc(100vw - 24px));padding:12px 14px;border-radius:var(--radius-card);color:var(--color-surface);
+  background:linear-gradient(110deg,color-mix(in srgb,var(--color-primary-dark) 92%,transparent),color-mix(in srgb,var(--color-primary-secondary) 92%,transparent));border:1px solid var(--color-accent);box-shadow:var(--shadow-float),0 0 30px color-mix(in srgb,var(--color-accent) 30%,transparent);
+  animation:achievement-in .6s cubic-bezier(.2,1.4,.4,1) both}
+@keyframes achievement-in{from{opacity:0;transform:translateY(-24px) scale(.92)}to{opacity:1;transform:none}}
+.achievement-toast>span:nth-child(2){flex:1;min-width:0;display:flex;flex-direction:column}
+.achievement-toast small{font-size:10px;letter-spacing:2px;text-transform:uppercase;color:var(--color-accent-light)}
+.achievement-toast strong{font:800 16px var(--font-title)}
+.achievement-toast em{font-style:normal;font-size:12px;color:color-mix(in srgb,var(--color-surface) 70%,transparent)}
+.achievement-toast button{border:0;background:transparent;color:color-mix(in srgb,var(--color-surface) 60%,transparent);cursor:pointer;padding:4px}
+.achievement-medal{flex:none;display:grid;place-items:center;width:42px;height:42px;border-radius:50%;color:var(--color-primary-dark);background:radial-gradient(circle at 35% 30%,var(--color-accent-light),var(--color-accent) 60%,var(--color-accent-dark));box-shadow:0 0 0 3px color-mix(in srgb,var(--color-accent) 30%,transparent)}
+.achievement-toast .achievement-medal{animation:achievement-spin 1s .2s ease-out both}
+@keyframes achievement-spin{from{transform:rotateY(0) scale(.6)}to{transform:rotateY(720deg) scale(1)}}
+
+.achievement-gallery{display:flex;flex-direction:column;gap:12px;min-height:0}
+.achievement-progress{display:flex;flex-direction:column;gap:7px;font-size:13px;color:color-mix(in srgb,var(--color-surface) 70%,transparent)}
+.achievement-progress strong{font:800 20px var(--font-title);color:var(--color-accent-light)}
+.achievement-progress i{display:block;height:6px;border-radius:3px;background:color-mix(in srgb,var(--color-surface) 10%,transparent);overflow:hidden}
+.achievement-progress b{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,var(--color-accent-dark),var(--color-accent-light));transition:width .6s}
+.achievement-gallery ul{list-style:none;margin:0;padding:0 4px 0 0;display:flex;flex-direction:column;gap:6px;max-height:min(44vh,360px);overflow:auto;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--color-surface) 20%,transparent) transparent}
+.achievement-gallery li{display:flex;align-items:center;gap:12px;padding:9px 11px;border-radius:var(--radius-card);border:1px solid color-mix(in srgb,var(--color-surface) 8%,transparent)}
+.achievement-gallery li .achievement-medal{width:34px;height:34px}
+.achievement-gallery li strong{display:block;font:700 13px var(--font-title)}
+.achievement-gallery li small{display:block;margin-top:2px;font-size:11px;line-height:1.4;color:color-mix(in srgb,var(--color-surface) 55%,transparent)}
+.achievement-gallery li.unlocked{border-color:color-mix(in srgb,var(--color-accent) 40%,transparent);background:color-mix(in srgb,var(--color-accent) 8%,transparent)}
+.achievement-gallery li.locked{opacity:.6}
+.achievement-gallery li.locked .achievement-medal{background:color-mix(in srgb,var(--color-surface) 12%,transparent);color:color-mix(in srgb,var(--color-surface) 50%,transparent);box-shadow:none}

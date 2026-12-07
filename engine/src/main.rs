@@ -26,7 +26,7 @@ mod military_ai;
 mod country_ai;
 mod world_ai;
 mod diplomacy;
-mod war_reports;mod war_economy;mod spatial;mod provinces;
+mod war_reports;mod war_economy;mod spatial;mod provinces;mod saves;
 use axum::{
     Json, Router,
     extract::{Path, State},
@@ -65,6 +65,9 @@ struct Runtime {
     last_saved_revision: u64,
     completed_save_revision: u64,
     last_saved_hour: Option<u64>,
+    /// Emplacement de sauvegarde de la partie ouverte et son nom affiché.
+    slot: String,
+    slot_name: String,
 }
 #[derive(Clone)]
 struct AppState {
@@ -73,7 +76,12 @@ struct AppState {
     profiles: Arc<Vec<Profile>>,
     regions: Arc<Vec<Region>>,
     cities: Arc<Value>,
-    save_path: PathBuf,
+    aliases: Arc<provinces::Aliases>,
+    main_path: PathBuf,
+    save_dir: PathBuf,
+}
+impl AppState {
+    fn slot_path(&self,id:&str)->PathBuf{saves::slot_file(&self.main_path,&self.save_dir,id)}
 }
 type ApiResult = Result<Json<Value>, (StatusCode, Json<Value>)>;
 const AUTOSAVE_INTERVAL: Duration = Duration::from_secs(30);
@@ -84,7 +92,7 @@ fn snapshot(runtime: &Runtime) -> Json<Value> {
         if let Some(n)=runtime.game.nation.as_ref(){view["gdp_per_capita"]=json!(e.gdp()*1e6/n.demography.population.max(1.));}
         view
     });
-    let mut view=json!({ "engine_id": runtime.engine_id, "has_game": runtime.game.country.is_some(), "country": runtime.game.country, "leader":runtime.game.country.as_ref().map(|c|head_of_state(c,runtime.game.nation.as_ref())), "date": runtime.game.date(), "elapsed_hours": runtime.game.elapsed_hours, "running": runtime.game.running, "speed": runtime.game.speed, "revision": runtime.game.revision, "saved": runtime.saved, "saving":runtime.saving||runtime.save_requested,"last_saved_hour":runtime.last_saved_hour, "persistence_error": runtime.persistence_error, "idle_paused": runtime.idle_paused, "economy":economy_view, "nation":runtime.game.nation });
+    let mut view=json!({ "engine_id": runtime.engine_id, "has_game": runtime.game.country.is_some(), "country": runtime.game.country, "leader":runtime.game.country.as_ref().map(|c|head_of_state(c,runtime.game.nation.as_ref())), "date": runtime.game.date(), "elapsed_hours": runtime.game.elapsed_hours, "running": runtime.game.running, "speed": runtime.game.speed, "revision": runtime.game.revision, "saved": runtime.saved, "saving":runtime.saving||runtime.save_requested,"last_saved_hour":runtime.last_saved_hour, "persistence_error": runtime.persistence_error, "idle_paused": runtime.idle_paused, "save_slot":{"id":runtime.slot,"name":runtime.slot_name}, "economy":economy_view, "nation":runtime.game.nation });
     if let Some(n)=runtime.game.nation.as_ref(){
         // Mémoire interne anti-répétition des conseillers : inutile à l’interface.
         if let Some(p)=view["nation"]["presidency"].as_object_mut(){p.remove("signals");}
@@ -114,19 +122,10 @@ fn start_save_worker(state:AppState){
     std::thread::spawn(move || loop{
         std::thread::sleep(Duration::from_millis(100));
         let job={let mut r=state.runtime.lock().unwrap();if !r.save_requested{None}else{
-            r.save_requested=false;r.saving=true;Some((r.game.clone(),r.game.revision))
+            r.save_requested=false;r.saving=true;Some((r.game.clone(),r.game.revision,state.slot_path(&r.slot),r.slot_name.clone()))
         }};
-        let Some((game,revision))=job else{continue;};
-        let result=(||->Result<(),Box<dyn std::error::Error>>{
-            use std::io::Write;
-            if let Some(parent)=state.save_path.parent(){fs::create_dir_all(parent)?;}
-            let temp=state.save_path.with_extension("tmp");
-            let file=fs::File::create(&temp)?;let mut writer=std::io::BufWriter::new(file);
-            serde_json::to_writer(&mut writer,&game)?;writer.flush()?;writer.get_ref().sync_all()?;drop(writer);
-            // Windows can temporarily lock the destination while it is being read.
-            for attempt in 0..5{match fs::rename(&temp,&state.save_path){Ok(())=>return Ok(()),Err(_) if attempt<4=>std::thread::sleep(Duration::from_millis(50)),Err(err)=>return Err(err.into())}}
-            Ok(())
-        })();
+        let Some((game,revision,path,name))=job else{continue;};
+        let result=saves::write_save(&path,&game,&name);
         let mut r=state.runtime.lock().unwrap();r.saving=false;r.completed_save_revision=revision;
         if result.is_ok(){r.last_saved_revision=revision;r.last_saved_hour=Some(game.elapsed_hours);r.persistence_error=None;r.saved=r.game.revision==revision;}
         else{r.saved=false;r.persistence_error=Some("La sauvegarde locale a échoué. La sauvegarde précédente est conservée ; vérifiez le disque et réessayez.".into());}
@@ -247,6 +246,8 @@ async fn new_game(State(state): State<AppState>, Json(request): Json<NewGame>) -
                 "Ce pays n’est pas disponible dans ce scénario.",
             )
         })?;
+    // La partie en cours est enregistrée dans son emplacement : une nouvelle partie ne l’écrase plus.
+    flush_current(&state).await?;
     let mut runtime = state.runtime.lock().unwrap();
     let profile = state
         .profiles
@@ -273,6 +274,10 @@ async fn new_game(State(state): State<AppState>, Json(request): Json<NewGame>) -
     runtime.last_tick = Instant::now();
     runtime.last_client = Instant::now();
     runtime.idle_paused = false;
+    runtime.slot = saves::new_slot_id();
+    runtime.slot_name = saves::default_name(&runtime.game);
+    runtime.last_saved_hour = None;
+    saves::write_active(&state.save_dir, &runtime.slot);
     persist(&state, &mut runtime);
     Ok(snapshot(&runtime))
 }
@@ -408,6 +413,160 @@ fn control_change(state:&AppState,request:Control)->ApiResult{
     if save_now{persist(state, &mut runtime);}
     Ok(snapshot(&runtime))
 }
+/// Met la partie ouverte en pause et attend son écriture sur disque.
+async fn flush_current(state:&AppState)->Result<(),(StatusCode,Json<Value>)>{
+    let revision={
+        let mut r=state.runtime.lock().unwrap();
+        if r.game.country.is_none(){return Ok(());}
+        r.game.running=false;r.game.revision+=1;persist(state,&mut r);r.game.revision
+    };
+    wait_for_save(state,revision).await
+}
+async fn list_saves(State(state):State<AppState>)->ApiResult{
+    let (active,current)={
+        let r=state.runtime.lock().unwrap();
+        (r.slot.clone(),r.game.country.is_some().then(||saves::meta_value(&r.game,&r.slot_name,"")))
+    };
+    let mut all=saves::list(&state.main_path,&state.save_dir);
+    // La partie ouverte est décrite depuis la mémoire : elle peut être plus récente que son fichier.
+    let disk=all.iter().position(|s|s["id"]==active.as_str()).map(|i|all.remove(i));
+    if let Some(mut c)=current{
+        c["id"]=json!(active);c["active"]=json!(true);
+        c["saved_at"]=disk.map(|d|d["saved_at"].clone()).unwrap_or(Value::Null);
+        all.insert(0,c);
+    }
+    Ok(Json(json!({"active":active,"saves":all})))
+}
+#[derive(Deserialize)]
+struct SlotRequest{id:String}
+async fn load_save(State(state):State<AppState>,Json(request):Json<SlotRequest>)->ApiResult{
+    if !saves::valid_slot(&request.id){return Err(error(StatusCode::BAD_REQUEST,"Sauvegarde inconnue."));}
+    {let r=state.runtime.lock().unwrap();if r.slot==request.id{return Ok(snapshot(&r));}}
+    let path=state.slot_path(&request.id);
+    if !path.exists(){return Err(error(StatusCode::NOT_FOUND,"Cette sauvegarde n’existe plus."));}
+    flush_current(&state).await?;
+    let Some((mut game,migrated))=restore(&path,&state.countries,&state.profiles,&state.regions,&state.cities,&state.aliases)
+        else{return Err(error(StatusCode::CONFLICT,"Cette sauvegarde est illisible ou incompatible avec cette version du jeu."));};
+    if game.country.is_none(){return Err(error(StatusCode::CONFLICT,"Cette sauvegarde ne contient aucune partie."));}
+    let name=saves::read_meta(&path).and_then(|m|m["name"].as_str().map(str::to_owned)).unwrap_or_else(||saves::default_name(&game));
+    let mut r=state.runtime.lock().unwrap();
+    game.running=false;
+    // Révision toujours croissante : la boucle d’horloge et l’interface abandonnent l’ancienne partie.
+    game.revision=game.revision.max(r.game.revision+1);
+    r.game=game;r.slot=request.id.clone();r.slot_name=name;
+    r.engine_id=chrono::Utc::now().timestamp_micros().to_string();
+    let now=Instant::now();
+    r.clock.reset();r.last_tick=now;r.last_client=now;r.last_save=now;r.idle_paused=false;
+    r.saved=true;r.persistence_error=None;r.snapshot_cache=None;r.last_saved_hour=Some(r.game.elapsed_hours);
+    saves::write_active(&state.save_dir,&request.id);
+    if migrated{persist(&state,&mut r);}
+    Ok(snapshot(&r))
+}
+#[derive(Deserialize)]
+struct CopyRequest{#[serde(default)] name:Option<String>}
+/// Point de sauvegarde : copie la partie ouverte dans un nouvel emplacement et continue dans l’actuel.
+async fn copy_save(State(state):State<AppState>,Json(request):Json<CopyRequest>)->ApiResult{
+    let (mut game,name)={
+        let r=state.runtime.lock().unwrap();
+        if r.game.country.is_none(){return Err(error(StatusCode::CONFLICT,"Aucune partie à sauvegarder."));}
+        let name=request.name.map(|n|n.trim().chars().take(80).collect::<String>()).filter(|n|!n.is_empty()).unwrap_or_else(||format!("{} (copie)",r.slot_name));
+        (r.game.clone(),name)
+    };
+    game.running=false;
+    saves::write_save(&state.slot_path(&saves::new_slot_id()),&game,&name).map_err(|_|error(StatusCode::INTERNAL_SERVER_ERROR,"La copie de la sauvegarde a échoué."))?;
+    list_saves(State(state)).await
+}
+async fn delete_save(State(state):State<AppState>,Json(request):Json<SlotRequest>)->ApiResult{
+    if !saves::valid_slot(&request.id){return Err(error(StatusCode::BAD_REQUEST,"Sauvegarde inconnue."));}
+    let active=state.runtime.lock().unwrap().slot==request.id;
+    if active{return Err(error(StatusCode::CONFLICT,"La partie ouverte ne peut pas être supprimée."));}
+    saves::delete(&state.slot_path(&request.id)).map_err(|_|error(StatusCode::NOT_FOUND,"Cette sauvegarde n’existe plus."))?;
+    list_saves(State(state)).await
+}
+// Lit une sauvegarde, la migre si besoin et la valide. None : fichier illisible ou incompatible.
+fn restore(path:&std::path::Path,countries:&[Country],profiles:&[Profile],regions:&[Region],cities:&Arc<Value>,aliases:&provinces::Aliases)->Option<(Game,bool)>{
+    let mut migrated=false;
+    let mut provinces_migrated=false;
+    match fs::read(&path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+        .and_then(|mut v| {provinces_migrated=provinces::remap(&mut v,&aliases);serde_json::from_value::<Game>(v).ok()})
+    {
+        Some(mut restored)
+            if [1, 2, 3].contains(&restored.schema_version)
+                && restored.elapsed_hours < 50_000_000
+                && SPEEDS.contains(&restored.speed)
+                && restored
+                    .country
+                    .as_ref()
+                    .is_none_or(|c| countries.iter().any(|p| p.code == c.code))
+                && restored.nation.as_ref().is_none_or(Nation::valid)
+                && restored.economy.as_ref().is_none_or(|e| {
+                    e.valid()
+                        && restored
+                            .country
+                            .as_ref()
+                            .is_some_and(|c| c.code == e.profile.code)
+                }) =>
+        {
+            restored.running = false;
+            if provinces_migrated {
+                let backup=path.with_extension("before-provinces.backup.json");
+                if !backup.exists(){fs::copy(&path,&backup).expect("cannot back up save before province migration");}
+                if let Some(nation)=restored.nation.as_mut(){
+                    for control in &mut nation.controls{if let Some(region)=regions.iter().find(|r|r.id==control.region_id){control.name=region.label();}}
+                }
+                migrated=true;
+            }
+            if restored.schema_version == 1
+                || (restored.country.is_some() && restored.economy.is_none())
+            {
+                let backup = path.with_extension("v1.backup.json");
+                if !backup.exists() {
+                    fs::copy(&path, &backup).expect("cannot back up legacy save");
+                }
+                if let Some(country) = restored.country.as_ref() {
+                    let profile = profiles
+                        .iter()
+                        .find(|p| p.code == country.code)
+                        .expect("missing migration profile")
+                        .clone();
+                    let mut e = Economy::new(profile);
+                    e.history.clear();
+                    e.record(restored.elapsed_hours);
+                    e.ledger.year = chrono::DateTime::parse_from_rfc3339(&restored.date())
+                        .unwrap()
+                        .year();
+                    e.decisions.push(economy::Decision {hour:restored.elapsed_hours,effective_hour:restored.elapsed_hours,description:"Initialisation du modèle économique sur la partie existante ; heures passées non recalculées.".into()});
+                    restored.economy = Some(e);
+                }
+                restored.schema_version = 2;
+                migrated = true;
+            }
+            if restored.nation.is_none() {
+                if let (Some(country),Some(economy))=(restored.country.as_ref(),restored.economy.as_ref()) {
+                    let backup=path.with_extension("before-nation.backup.json");
+                    if !backup.exists(){fs::copy(&path,&backup).expect("cannot back up save before nation migration");}
+                    restored.nation=Some(Nation::new(country,economy,&countries,&profiles,restored.elapsed_hours));
+                    migrated=true;
+                }
+            }
+            if restored.schema_version!=3 {restored.schema_version=3;migrated=true;}
+            if let (Some(nation),Some(economy))=(restored.nation.as_mut(),restored.economy.as_mut()){
+                if nation.apply_france_majority(restored.country.as_ref().map(|c|c.code.as_str()).unwrap_or(""),restored.elapsed_hours){migrated=true;}
+                if !nation.world.initialized{nation.initialize_world(&regions,restored.elapsed_hours);migrated=true;}
+                if !nation.operations.initialized{migrated=true;}if nation.initialize_operations(economy,&regions,&cities,restored.elapsed_hours){migrated=true;}
+                if !nation.development.initialized||!nation.presidency.initialized||!nation.europe.initialized {migrated=true;}
+                if !nation.grid.initialized||!nation.institutions.initialized||!nation.military.initialized {migrated=true;}
+                nation.refresh_systems(economy,restored.elapsed_hours,0.);
+                nation.update_impact(economy,restored.elapsed_hours);
+                nation.refresh_presidency(economy,restored.elapsed_hours,0.);
+            }
+            Some((restored,migrated))
+        }
+        _ => None,
+    }
+}
 #[tokio::main]
 async fn main() {
     let catalog_path = std::env::var("GAMEGPT_COUNTRIES").unwrap_or_else(|_| {
@@ -434,101 +593,30 @@ async fn main() {
     let regions:Vec<Region>=catalog.features.into_iter().map(|f|{let mut r=f.properties;r.center=f.geometry.as_ref().and_then(operations::center);r.geometry=f.geometry;r}).collect();
     let cities_path=std::env::var("GAMEGPT_CITIES").unwrap_or_else(|_|format!("{}/../public/data/cities.geojson",env!("CARGO_MANIFEST_DIR")));
     let cities:Arc<Value>=Arc::new(serde_json::from_slice(&fs::read(cities_path).expect("missing cities catalog")).expect("invalid cities catalog"));
-    let save_path = PathBuf::from(
+    let main_path = PathBuf::from(
         std::env::var("GAMEGPT_SAVE")
             .unwrap_or_else(|_| format!("{}/../.game/save.json", env!("CARGO_MANIFEST_DIR"))),
     );
+    let save_dir=main_path.parent().map(PathBuf::from).unwrap_or_else(||PathBuf::from("."));
     let aliases_path=std::env::var("GAMEGPT_REGION_ALIASES").unwrap_or_else(|_|format!("{}/../public/data/region-aliases.json",env!("CARGO_MANIFEST_DIR")));
     let region_aliases=provinces::load(std::path::Path::new(&aliases_path));
+    // Reprend la dernière partie ouverte ; à défaut, l’emplacement historique save.json.
+    let mut slot=saves::read_active(&save_dir).unwrap_or_else(||saves::MAIN_SLOT.into());
+    let mut path=saves::slot_file(&main_path,&save_dir,&slot);
+    if slot!=saves::MAIN_SLOT&&!path.exists(){slot=saves::MAIN_SLOT.into();path=main_path.clone();}
     let mut game = Game::default();
     let mut warning = None;
     let mut migrated = false;
-    if save_path.exists() {
-        // Les sauvegardes antérieures aux provinces simplifiées sont converties ici.
-        let mut provinces_migrated=false;
-        match fs::read(&save_path)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
-            .and_then(|mut v| {provinces_migrated=provinces::remap(&mut v,&region_aliases);serde_json::from_value::<Game>(v).ok()})
-        {
-            Some(mut restored)
-                if [1, 2, 3].contains(&restored.schema_version)
-                    && restored.elapsed_hours < 50_000_000
-                    && SPEEDS.contains(&restored.speed)
-                    && restored
-                        .country
-                        .as_ref()
-                        .is_none_or(|c| countries.iter().any(|p| p.code == c.code))
-                    && restored.nation.as_ref().is_none_or(Nation::valid)
-                    && restored.economy.as_ref().is_none_or(|e| {
-                        e.valid()
-                            && restored
-                                .country
-                                .as_ref()
-                                .is_some_and(|c| c.code == e.profile.code)
-                    }) =>
-            {
-                restored.running = false;
-                if provinces_migrated {
-                    let backup=save_path.with_extension("before-provinces.backup.json");
-                    if !backup.exists(){fs::copy(&save_path,&backup).expect("cannot back up save before province migration");}
-                    if let Some(nation)=restored.nation.as_mut(){
-                        for control in &mut nation.controls{if let Some(region)=regions.iter().find(|r|r.id==control.region_id){control.name=region.label();}}
-                    }
-                    migrated=true;
-                }
-                if restored.schema_version == 1
-                    || (restored.country.is_some() && restored.economy.is_none())
-                {
-                    let backup = save_path.with_extension("v1.backup.json");
-                    if !backup.exists() {
-                        fs::copy(&save_path, &backup).expect("cannot back up legacy save");
-                    }
-                    if let Some(country) = restored.country.as_ref() {
-                        let profile = profiles
-                            .iter()
-                            .find(|p| p.code == country.code)
-                            .expect("missing migration profile")
-                            .clone();
-                        let mut e = Economy::new(profile);
-                        e.history.clear();
-                        e.record(restored.elapsed_hours);
-                        e.ledger.year = chrono::DateTime::parse_from_rfc3339(&restored.date())
-                            .unwrap()
-                            .year();
-                        e.decisions.push(economy::Decision {hour:restored.elapsed_hours,effective_hour:restored.elapsed_hours,description:"Initialisation du modèle économique sur la partie existante ; heures passées non recalculées.".into()});
-                        restored.economy = Some(e);
-                    }
-                    restored.schema_version = 2;
-                    migrated = true;
-                }
-                if restored.nation.is_none() {
-                    if let (Some(country),Some(economy))=(restored.country.as_ref(),restored.economy.as_ref()) {
-                        let backup=save_path.with_extension("before-nation.backup.json");
-                        if !backup.exists(){fs::copy(&save_path,&backup).expect("cannot back up save before nation migration");}
-                        restored.nation=Some(Nation::new(country,economy,&countries,&profiles,restored.elapsed_hours));
-                        migrated=true;
-                    }
-                }
-                if restored.schema_version!=3 {restored.schema_version=3;migrated=true;}
-                if let (Some(nation),Some(economy))=(restored.nation.as_mut(),restored.economy.as_mut()){
-                    if nation.apply_france_majority(restored.country.as_ref().map(|c|c.code.as_str()).unwrap_or(""),restored.elapsed_hours){migrated=true;}
-                    if !nation.world.initialized{nation.initialize_world(&regions,restored.elapsed_hours);migrated=true;}
-                    if !nation.operations.initialized{migrated=true;}if nation.initialize_operations(economy,&regions,&cities,restored.elapsed_hours){migrated=true;}
-                    if !nation.development.initialized||!nation.presidency.initialized||!nation.europe.initialized {migrated=true;}
-                    if !nation.grid.initialized||!nation.institutions.initialized||!nation.military.initialized {migrated=true;}
-                    nation.refresh_systems(economy,restored.elapsed_hours,0.);
-                    nation.update_impact(economy,restored.elapsed_hours);
-                    nation.refresh_presidency(economy,restored.elapsed_hours,0.);
-                }
-                game = restored;
-            }
-            _ => {
-                warning = Some("La sauvegarde n’a pas pu être chargée ; le fichier original est conservé en save.corrupt.".into());
-                let _ = fs::rename(&save_path, save_path.with_extension("corrupt"));
+    if path.exists() {
+        match restore(&path,&countries,&profiles,&regions,&cities,&region_aliases) {
+            Some((restored,changed)) => {game=restored;migrated=changed;}
+            None => {
+                warning = Some("La sauvegarde n’a pas pu être chargée ; le fichier original est conservé avec l’extension .corrupt.".into());
+                let _ = fs::rename(&path, path.with_extension("corrupt"));
             }
         }
     }
+    let slot_name=saves::read_meta(&path).and_then(|m|m["name"].as_str().map(str::to_owned)).unwrap_or_else(||saves::default_name(&game));
     let now = Instant::now();
     let restored = game.country.is_some();
     let last_saved_hour=if restored{Some(game.elapsed_hours)}else{None};
@@ -549,12 +637,16 @@ async fn main() {
             last_saved_revision: 0,
             completed_save_revision: 0,
             last_saved_hour,
+            slot,
+            slot_name,
         })),
         countries: Arc::new(countries),
         profiles: Arc::new(profiles),
         regions: Arc::new(regions),
         cities: cities.clone(),
-        save_path,
+        aliases: Arc::new(region_aliases),
+        main_path,
+        save_dir,
     };
     start_save_worker(state.clone());
     if migrated {
@@ -609,6 +701,10 @@ async fn main() {
         .route("/api/economy/preview", post(economic_preview))
         .route("/api/nation/action",post(national_action))
         .route("/api/nation/deal-preview",post(deal_preview))
+        .route("/api/saves",get(list_saves))
+        .route("/api/saves/load",post(load_save))
+        .route("/api/saves/copy",post(copy_save))
+        .route("/api/saves/delete",post(delete_save))
         .with_state(state);
     let address = std::env::var("GAMEGPT_BIND").unwrap_or_else(|_| "127.0.0.1:8081".into());
     let listener = tokio::net::TcpListener::bind(&address)

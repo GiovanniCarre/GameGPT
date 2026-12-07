@@ -31,6 +31,8 @@ import {AppointmentDialog,type AppointmentView} from './AppointmentDialog';
 import './appointments.css';
 import {CharacterPortrait} from './CharacterPortrait';
 import {MapChooser} from './MapChooser';
+import {LaunchScreen} from './LaunchScreen';
+import {AchievementToasts,useAchievements} from './achievements';
 import {relationScore} from './nation';
 import {allianceBlocs} from './blocs';
 import './style.css';
@@ -78,6 +80,7 @@ export default function App() {
   const [position, setPosition] = useState({ lng: 0, lat: 20, zoom: 1 });
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const [titleOpen, setTitleOpen] = useState(true);
   const [detailStatus, setDetailStatus] = useState('');
   const [activeWindow,setWindow]=useState<GameWindow|null>(null);
   const [meetingTarget,setMeetingTarget]=useState<AppointmentTarget|null>(null);
@@ -85,8 +88,9 @@ export default function App() {
   const [economicMetric,setEconomicMetric]=useState('income');
   const [diplomaticMetric,setDiplomaticMetric]=useState('trust');
   const [searchOpen,setSearchOpen]=useState(false);
-  const { game, error: gameError, busy, control, newGame,enact,act } = useGame();
+  const { game, error: gameError, busy, control, newGame,enact,act,loadSave } = useGame();
   useGameSounds(game);
+  const achievementState=useAchievements(game);
   const [helpOpen,setHelpOpen]=useState(false);
   const frontIndex=useRef(-1);
   const fronts=useMemo(()=>frontTargets(game),[game?.nation?.operations?.campaigns,game?.nation?.operations?.battles,game?.country?.code]);
@@ -99,7 +103,7 @@ export default function App() {
   },[mapWarning]);
   const sovereigntySignature=game?.nation?.controls.map(c=>c.region_id+":"+(c.occupied?c.original:c.owner)).join("|")||"";
   const data=useMemo(()=>rawData?nationalAtlas(rawData,game?.nation?.controls||[]):null,[rawData,sovereigntySignature]);
-  const showMenu = menuOpen || !game?.has_game;
+  const showMenu = titleOpen || menuOpen || !game?.has_game;
   const index = useMemo(() => data ? buildIndex(data) : [], [data]);
   const results = useMemo(() => searchPlaces(index, query), [index, query]);
   const onReady = useCallback(() => setReady(true), []);
@@ -137,8 +141,15 @@ export default function App() {
   }, []);
 
   function focus(place: Place) { setInspectedCountry(null); setSelected(place); setQuery(''); setLevel(place.kind); if (place.kind === 'regions') setRegionsVisible(true); if (place.kind === 'cities') setCitiesVisible(true); map.current?.focus(place); }
-  async function start(country: string) { selectionRequest.current++;const result = await newGame(country); if (result) { setInspectedCountry(null); setWindow(null); setMeetingTarget(null);setAppointment(null);  setMenuOpen(false);setMilitaryEntity(null);setCommandGroup(null);setCountryContext(null);setCountryAction(null); setMode('political'); const place = index.find(p => p.kind === 'countries' && p.feature.properties?.ADM0_A3 === country); if (place) focus(place); } }
-  async function openMenu() { setWindow(null);setAppointment(null); if (game?.running) await control('pause'); setMenuOpen(true); }
+  // Remet l’interface à zéro après une nouvelle partie ou un chargement, puis centre la carte sur le pays joué.
+  function enterGame(country?: string) { selectionRequest.current++; setInspectedCountry(null); setWindow(null); setMeetingTarget(null);setAppointment(null);  setMenuOpen(false);setMilitaryEntity(null);setCommandGroup(null);setCountryContext(null);setCountryAction(null); setMode('political');setLevel('countries'); const place = country ? index.find(p => p.kind === 'countries' && p.feature.properties?.ADM0_A3 === country) : undefined; if (place) focus(place); }
+  async function start(country: string) { selectionRequest.current++;const result = await newGame(country); if (result) enterGame(country); }
+  async function loadGame(id: string) { const result = await loadSave(id); if (result) enterGame(result.country?.code); return result; }
+  async function openMenu() { setWindow(null);setAppointment(null); if (game?.running) await control('pause'); setTitleOpen(true); }
+  const previewCountry=useCallback((code:string)=>{const place=index.find(p=>p.kind==='countries'&&p.feature.properties?.ADM0_A3===code);if(!place)return;setSelected(place);const narrow=window.innerWidth<=900;map.current?.focus(place,{padding:narrow?{top:window.innerHeight*.44+30,bottom:250,left:30,right:30}:{top:70,bottom:70,left:450,right:410},duration:2200,maxZoom:5.5});},[index]);
+  const picking=ready&&showMenu&&!titleOpen;
+  const mapPick=useMemo(()=>picking&&selected?{code:String(selected.feature.properties?.ADM0_A3||selected.feature.properties?.adm0_a3||''),name:selected.kind==='countries'?selected.name:selected.country}:null,[picking,selected]);
+  const playableCodes=useMemo(()=>countries.map(c=>c.code),[countries]);
   function changeMode(next: MapMode) { setMode(next);if(next!=='military'){setMilitaryEntity(null);setCommandGroup(null);}setCountryContext(null); if (next === 'regions'||next==='military') { setRegionsVisible(true); setLevel('regions'); } else setLevel('countries'); }
   const capital=useMemo(()=>inspectedCountry&&data?String(data.cities.features.find(feature=>feature.properties?.ADM0_A3===inspectedCountry.feature.properties?.ADM0_A3&&feature.properties?.FEATURECLA==='Admin-0 capital')?.properties?.NAME||''):'',[inspectedCountry,data]);
 
@@ -183,9 +194,9 @@ export default function App() {
     };
     window.addEventListener('keydown',keydown);return()=>window.removeEventListener('keydown',keydown);
   },[]);
-  return <div className="app map-game immersive-game">
+  return <div className={`app map-game immersive-game${picking?' picking':''}`}>
     <div className="game-topbar"><GameControls game={game} busy={busy} control={control} menu={()=>void openMenu()}/>{game?.country&&<div className="compact-president"><CharacterPortrait name={game.leader?.name||'Président'} size={46}/><span><strong>{game.leader?.name||'Président'}</strong><small>{game.nation?.institutions?.president==='removed'?'Mandat terminé':game.leader?.title||'Président'} · {game.country.name}</small><small>Popularité {decimal(game.nation?.popularity||0,0)} % · Stabilité {decimal(game.nation?.stability||0,0)} %</small></span>{game.nation?.institutions?.government==='caretaker'&&game.nation.institutions.president!=='removed'&&<button className="cabinet-shortcut" onClick={()=>openWindow({section:'politics',page:'cabinet',title:'Former le gouvernement'})}>Gouvernement →</button>}</div>}</div>
-    <main>{data && <WorldMap ref={map} data={data} mode={mode} level={level} regionsVisible={regionsVisible} citiesVisible={citiesVisible} selected={selected} playerCode={game?.country?.code || null} operations={game?.nation?.operations} selectedEntity={militaryEntity} onWarInspect={id=>{setWarCampaign(id);setWindow(null);setMilitaryEntity(null);setCommandGroup(null);setCountryContext(null);setAppointment(null);}} onEntitySelect={pickEntity} onDeselect={()=>{selectionRequest.current++;setMilitaryEntity(null);setCommandGroup(null);}} commandGroup={commandGroup} onTacticalOrder={order=>void orderOnMap(order)} onSelect={selectPlace} onInspectCountry={inspectCountry} onView={setPosition} onReady={onReady} onDetailStatus={setDetailStatus} territorialControls={territorialControls} foreignWars={foreignWars} military={militaryMapState} elapsedHours={game?.elapsed_hours||0} running={game?.running??false} countryStates={mapCountries} economicMetric={economicMetric} diplomaticMetric={diplomaticMetric} revolts={game?.nation?.counterpowers?.revolts} allies={game?.nation?.relations.filter(r=>r.alliance).map(r=>r.code)} onRevoltInspect={()=>openWindow({section:'population',page:'revolts',title:'Révoltes régionales'})} onMilitaryInspect={()=>openWindow({section:'defense',page:'reports',title:'Batailles et rapports de guerre'})}/>}<div className="map-vignette"/>
+    <main>{data && <WorldMap ref={map} data={data} picking={picking} playable={playableCodes} mode={mode} level={level} regionsVisible={regionsVisible} citiesVisible={citiesVisible} selected={selected} playerCode={game?.country?.code || null} operations={game?.nation?.operations} selectedEntity={militaryEntity} onWarInspect={id=>{setWarCampaign(id);setWindow(null);setMilitaryEntity(null);setCommandGroup(null);setCountryContext(null);setAppointment(null);}} onEntitySelect={pickEntity} onDeselect={()=>{selectionRequest.current++;setMilitaryEntity(null);setCommandGroup(null);}} commandGroup={commandGroup} onTacticalOrder={order=>void orderOnMap(order)} onSelect={selectPlace} onInspectCountry={inspectCountry} onView={setPosition} onReady={onReady} onDetailStatus={setDetailStatus} territorialControls={territorialControls} foreignWars={foreignWars} military={militaryMapState} elapsedHours={game?.elapsed_hours||0} running={game?.running??false} countryStates={mapCountries} economicMetric={economicMetric} diplomaticMetric={diplomaticMetric} revolts={game?.nation?.counterpowers?.revolts} allies={game?.nation?.relations.filter(r=>r.alliance).map(r=>r.code)} onRevoltInspect={()=>openWindow({section:'population',page:'revolts',title:'Révoltes régionales'})} onMilitaryInspect={()=>openWindow({section:'defense',page:'reports',title:'Batailles et rapports de guerre'})}/>}<div className="map-vignette"/>
       {game?.has_game&&!showMenu&&<AdvisorDialog key={`${game.engine_id}-${game.country?.code}`} game={game} busy={busy} act={act} open={openWindow} onMeeting={id=>openAppointment({id})}/>}
       <div className="map-quick-tools"><button aria-label="Rechercher un lieu" title="Rechercher un lieu ( / )" onClick={()=>setSearchOpen(v=>!v)}><Search size={18}/></button><button aria-label="Raccourcis clavier" title="Raccourcis clavier ( ? )" onClick={()=>setHelpOpen(true)}><Keyboard size={18}/></button></div>
       {game?.has_game&&!showMenu&&<FrontTabs game={game} targets={fronts} go={goFront}/>}
@@ -213,7 +224,9 @@ export default function App() {
         <Suspense fallback={<p className="panel-loading">Chargement…</p>}>{activeWindow.section==='economy'?activeWindow.page==='sovereign'&&game.nation?<StrategicPanel key="sovereign" game={game} page="finance" regions={regionOptions} busy={busy} act={act} onMap={()=>{changeMode('military');setWindow(null);}}/>:<EconomyPanel game={game} busy={busy} error={gameError} enact={enact} initialTab={economyPage[activeWindow.page]??0} act={act} onParliament={()=>openWindow({section:'politics',page:'cabinet',title:'Former le gouvernement'})}/>:game.nation?activeWindow.section==='defense'&&activeWindow.page==='peace'?(game.nation.operations?.initialized?<PeaceNegotiation game={game} regions={regionOptions} busy={busy} act={act}/>:<p>La négociation sera disponible après le lancement du moteur militaire.</p>):activeWindow.section==='diplomacy'?activeWindow.page==='alliances'?<AlliancesPanel game={game} busy={busy} act={act} control={control} onAppointment={openAppointment}/>:<DiplomacyPanel game={game} countries={countries} regions={regionOptions} target={meetingTarget} onAppointment={openAppointment} page={activeWindow.page} busy={busy} act={act} onMilitary={()=>{changeMode('military');setWindow(null);}} onPeace={()=>openWindow({section:'defense',page:'peace',title:'Paix et territoires'})}/>:activeWindow.section==='europe'?<EuropeanUnionPanel game={game} page={activeWindow.page} busy={busy} act={act} control={control} onCabinet={()=>openWindow({section:'politics',page:'cabinet',title:'Former le gouvernement'})}/>:<GovernmentPanels onPeace={()=>openWindow({section:'defense',page:'peace',title:'Négocier la paix'})} key={`${activeWindow.section}-${game.engine_id}`} section={activeWindow.section} page={activeWindow.page} game={game} busy={busy} act={act} control={control} onCabinet={()=>openWindow({section:'politics',page:'cabinet',title:'Former le gouvernement'})} regions={regionOptions} onMilitaryMap={region=>{changeMode('military');setWindow(null);const feature=data?.regions.features.find(f=>f.properties?.id===region);if(feature)map.current?.focus({kind:'regions',feature,name:placeName('regions',feature.properties||{}),country:countryName('regions',feature.properties||{})});}} onDiplomacy={()=>openWindow({section:'diplomacy',page:'agenda',title:'Agenda diplomatique'})}/>:<div className="nation-card"><h2>Moteur à mettre à jour</h2><p>Les nouveaux modules nécessitent la nouvelle image du moteur local. Les images existantes n’ont pas été reconstruites automatiquement.</p></div>}</Suspense>
       </GameModal>}
     </main>
-    {ready && showMenu && <CountryMenu countries={countries} game={game} busy={busy} error={gameError || game?.persistence_error || ''} start={country => void start(country)} close={() => setMenuOpen(false)}/>}
+    {picking && <CountryMenu preview={previewCountry} mapPick={mapPick} countries={countries} game={game} busy={busy} error={gameError || game?.persistence_error || ''} start={country => void start(country)} close={() => setMenuOpen(false)} home={()=>{setMenuOpen(false);setTitleOpen(true);}}/>}
+    <AchievementToasts fresh={achievementState.fresh} dismiss={achievementState.dismiss}/>
+    {titleOpen && <LaunchScreen land={rawData?.countries??null} ready={ready} error={error} game={game} onContinue={()=>{setMenuOpen(false);setTitleOpen(false);}} onNewGame={()=>{setMenuOpen(true);setTitleOpen(false);changeMode('political');map.current?.world();}} loadSave={loadGame}/>}
 
   </div>;
 }

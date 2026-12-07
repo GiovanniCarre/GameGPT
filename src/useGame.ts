@@ -3,8 +3,19 @@ import type {EconomicPolicy, EconomyView} from './economy';
 import type {NationView,NationAction} from './nation';
 export type PlayableCountry = { code: string; name: string; continent: string; population: number; feature_id: number };
 export type Leader = {name:string;title:string;fictional:boolean;description:string};
-export type GameSnapshot = { engine_id: string; has_game: boolean; country: PlayableCountry | null;leader?:Leader|null; date: string; elapsed_hours: number; running: boolean; speed: number; revision: number; saved: boolean;saving?:boolean;last_saved_hour?:number|null; persistence_error: string | null; idle_paused: boolean;economy:EconomyView|null;nation?:NationView|null };
+export type GameSnapshot = { engine_id: string; has_game: boolean; country: PlayableCountry | null;leader?:Leader|null; date: string; elapsed_hours: number; running: boolean; speed: number; revision: number; saved: boolean;saving?:boolean;last_saved_hour?:number|null; persistence_error: string | null; idle_paused: boolean;save_slot?:{id:string;name:string};economy:EconomyView|null;nation?:NationView|null };
 export const speeds = [1, 6, 24, 168];
+/** Une partie enregistrée : description légère renvoyée par le moteur, sans l’état complet. */
+export type SaveEntry = { id: string; name: string; country: PlayableCountry | null; date: string; elapsed_hours: number; saved_at: string | null; active?: boolean };
+async function saveList(response: Response) {
+  const result = await readApiJson(response);
+  if (!response.ok) throw new Error(typeof result.error === 'string' ? result.error : `Sauvegardes indisponibles (HTTP ${response.status}).`);
+  return (Array.isArray(result.saves) ? result.saves : []) as SaveEntry[];
+}
+export const listSaves = async () => saveList(await fetch('/api/saves', { cache: 'no-store' }));
+const postSaves = async (path: string, body: object) => saveList(await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }));
+export const copySave = (name?: string) => postSaves('/api/saves/copy', name ? { name } : {});
+export const deleteSave = (id: string) => postSaves('/api/saves/delete', { id });
 async function readApiJson(response: Response) {
   const body = await response.text();
   try { return body ? JSON.parse(body) as Record<string, unknown> : {}; }
@@ -56,5 +67,6 @@ export function useGame() {
   const newGame=useCallback((country:string)=>request('/api/game/new',{country}),[request]);
   const enact=useCallback((policy:EconomicPolicy,expected_version:number)=>request('/api/economy/policy',{policy,expected_version}),[request]);
   const act=useCallback((action:NationAction)=>request('/api/nation/action',action),[request]);
-  return { game, error:connectionError||error, busy, control,newGame,enact,act };
+  const loadSave=useCallback((id:string)=>request('/api/saves/load',{id}),[request]);
+  return { game, error:connectionError||error, busy, control,newGame,enact,act,loadSave };
 }
