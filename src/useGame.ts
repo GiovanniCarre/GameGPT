@@ -3,6 +3,8 @@ import type {EconomicPolicy, EconomyView} from './economy';
 import type {NationView,NationAction} from './nation';
 export type PlayableCountry = { code: string; name: string; continent: string; population: number; feature_id: number };
 export type Leader = {name:string;title:string;fictional:boolean;description:string};
+/** Titre affiché du dirigeant, sans la mention « du scénario » des anciens moteurs. */
+export const leaderTitle=(title?:string|null)=>(title||'Chef de l’État').replace(/\s+du scénario$/,'');
 export type GameSnapshot = { engine_id: string; has_game: boolean; country: PlayableCountry | null;leader?:Leader|null; date: string; elapsed_hours: number; running: boolean; speed: number; revision: number; saved: boolean;saving?:boolean;last_saved_hour?:number|null; persistence_error: string | null; idle_paused: boolean;save_slot?:{id:string;name:string};economy:EconomyView|null;nation?:NationView|null };
 export const speeds = [1, 6, 24, 168];
 /** Une partie enregistrée : description légère renvoyée par le moteur, sans l’état complet. */

@@ -2,7 +2,7 @@ import {useEffect,useState} from 'react';
 import {CalendarDays,UserRound,X,RefreshCw,Landmark} from 'lucide-react';
 import {decimal,money} from './economy';
 import type {Place} from './geography';
-import type {GameSnapshot,Leader,PlayableCountry} from './useGame';
+import {leaderTitle,type GameSnapshot,type Leader,type PlayableCountry} from './useGame';
 import {countryFlag} from './countryFlag';
 import {CharacterPortrait} from './CharacterPortrait';
 import {relationScore,type Relation} from './nation';
@@ -82,7 +82,7 @@ export function CountryReportPanel({place,game,capital,close,requestMeeting}:{pl
     <div className="country-capital"><Landmark size={16}/><span>Capitale répertoriée</span><strong>{capital||'Non renseignée dans l’atlas local'}</strong></div>
     {loading&&<p role="status">Chargement des finances et du dirigeant…</p>}
     {error&&<div className="country-report-error" role="alert"><p>{error}</p><button onClick={()=>setRetry(n=>n+1)}><RefreshCw size={14}/>Réessayer</button></div>}
-    {leader&&<section className="country-leader"><CharacterPortrait name={leader.name} size={55}/><div><span>{leader.title}</span><strong>{leader.name}</strong></div></section>}
+    {leader&&<section className="country-leader"><CharacterPortrait name={leader.name} size={55}/><div><span>{leaderTitle(leader.title)}</span><strong>{leader.name}</strong></div></section>}
     {!report&&Boolean(atlasPopulation||atlasGdp)&&<><div className="country-report-basis"><Landmark size={14}/>Indicateurs cartographiques Natural Earth · années propres à chaque donnée</div><div className="country-stat-grid">{atlasGdp>0&&<article><span>PIB nominal</span><strong>{money(atlasGdp,'USD')}</strong><small>Référence {place.feature.properties?.GDP_YEAR||'historique'} · millions USD</small></article>}{atlasPopulation>0&&<article><span>Population</span><strong>{decimal(atlasPopulation,0)}</strong><small>Estimation {place.feature.properties?.POP_YEAR||'historique'}</small></article>}{atlasGdp>0&&atlasPopulation>0&&<article><span>PIB par habitant</span><strong>{decimal(atlasGdp*1_000_000/atlasPopulation,0)} USD</strong><small>Calculé à partir des deux données Natural Earth</small></article>}</div></>}
     {report&&<>
       {!own&&<div className="country-report-basis">{report.kind==='world_simulation'?'Économie actuelle':'Références historiques · 2024 ou antérieures'}</div>}

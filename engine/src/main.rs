@@ -26,7 +26,7 @@ mod military_ai;
 mod country_ai;
 mod world_ai;
 mod diplomacy;
-mod war_reports;mod war_economy;mod spatial;mod provinces;mod saves;
+mod war_reports;mod divisions;mod war_economy;mod spatial;mod provinces;mod insurgency;mod saves;
 use axum::{
     Json, Router,
     extract::{Path, State},

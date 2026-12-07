@@ -1,0 +1,17 @@
+/* Barre des armées, en bas de la vue Militaire. */
+.army-bar{position:absolute;z-index:22;left:50%;bottom:44px;transform:translateX(-50%);display:flex;align-items:stretch;gap:6px;max-width:min(1100px,calc(100vw - 420px));overflow-x:auto;padding:6px;background:color-mix(in srgb, var(--color-primary-dark) 88%, transparent);border:1px solid color-mix(in srgb, var(--color-surface) 12%, transparent);border-radius:8px;box-shadow:0 8px 24px color-mix(in srgb, var(--color-primary-dark) 40%, transparent);scrollbar-width:thin}
+.army-chip{--army:#f2c14e;display:flex;flex:none;border:1px solid color-mix(in srgb, var(--army) 45%, transparent);border-radius:6px;background:color-mix(in srgb, var(--color-surface) 5%, transparent)}
+.army-chip.active{border-color:var(--army);background:color-mix(in srgb, var(--army) 18%, transparent)}
+.army-chip-main{display:flex;align-items:center;gap:8px;padding:6px 10px;background:transparent;border:0;color:var(--color-surface-muted);text-align:left;cursor:pointer}
+.army-chip-main i{display:block;flex:none;width:10px;height:10px;border-radius:50%;background:var(--army);box-shadow:0 0 0 2px color-mix(in srgb, var(--army) 30%, transparent)}
+.army-chip-main strong{display:block;font-size:12px;color:var(--color-accent-light)}
+.army-chip-main small{display:block;margin-top:2px;font-size:10px;color:var(--color-border);white-space:nowrap}
+.army-chip-add{flex:none;width:28px;border:0;border-left:1px solid color-mix(in srgb, var(--army) 35%, transparent);background:transparent;color:var(--army);font-size:16px;cursor:pointer}
+.army-new,.army-actions button{flex:none;padding:6px 12px;border:1px solid var(--color-accent);border-radius:6px;background:color-mix(in srgb, var(--color-accent) 20%, transparent);color:var(--color-accent-light);font-size:11px;font-weight:600;white-space:nowrap;cursor:pointer}
+.army-actions{display:flex;align-items:center;gap:6px;padding-left:6px;border-left:1px solid color-mix(in srgb, var(--color-surface) 12%, transparent)}
+.army-actions span,.army-hint{max-width:300px;font-size:10px;line-height:1.4;color:var(--color-border);align-self:center;padding:0 6px}
+.army-bar button:disabled{opacity:.5;cursor:default}
+.army-chip-main:hover,.army-chip-add:hover{background:color-mix(in srgb, var(--color-surface) 8%, transparent)}
+/* Rectangle de sélection (Maj+glisser). */
+.map-select-box{position:absolute;z-index:5;pointer-events:none;border:1.5px dashed #ffe5a8;background:rgba(255,229,168,.12);border-radius:2px}
+@media(max-width:850px){.army-bar{bottom:104px;max-width:calc(100vw - 20px)}}

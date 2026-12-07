@@ -36,7 +36,7 @@ export const sectors:Sector[]=[
   {index:5,title:'Justice',minister:'Lina Vermeil',icon:'justice',mission:'Répartir les moyens du service public de la justice.',
     programs:['Tribunaux','Administration pénitentiaire','Accès au droit'],
     descriptions:['Fonctionnement des juridictions et traitement des dossiers.','Moyens des établissements, formation et accompagnement.','Aide juridique, accueil et accès aux démarches.'],
-    impact:'Les capacités de chaque programme évoluent avec leur financement. Le programme Prisons fait évoluer les places du modèle sur trois ans ; les tribunaux influencent les sorties. Les chiffres pénitentiaires sont des hypothèses de jeu.',delay:'Ajustement des capacités : environ 6 mois.',benchmark:'Capacité judiciaire'},
+    impact:'Les capacités de chaque programme évoluent avec leur financement. Les tribunaux et l’accès au droit soutiennent l’intégrité des institutions.',delay:'Ajustement des capacités : environ 6 mois.',benchmark:'Capacité judiciaire'},
   {index:6,title:'Infrastructures',minister:'Théo Montel',icon:'infrastructure',mission:'Entretenir et développer les réseaux de transport.',
     programs:['Routes et ouvrages','Réseau ferroviaire','Ports et aéroports'],
     descriptions:['Entretien des routes, ponts et ouvrages publics.','Maintenance et capacités du réseau ferroviaire.','Moyens des plateformes portuaires et aéroportuaires.'],

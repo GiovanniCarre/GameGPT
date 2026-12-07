@@ -114,11 +114,16 @@ impl Operations{
     pub(crate) fn army_ceiling(&self,country:&str,hour:u64)->f64{self.treaties.iter().filter(|t|t.status=="accepted"&&t.restriction_until.is_some_and(|h|h>hour)&&if t.proposer==t.a{t.b==country}else{t.a==country}).filter_map(|t|t.army_limit).fold(f64::INFINITY,f64::min)}
     pub(crate) fn arms_restricted(&self,country:&str,hour:u64)->bool{self.army_ceiling(country,hour).is_finite()}
     pub(crate) fn neighboring_regions(&mut self,regions:&[Region]){
-        if !self.region_neighbors.is_empty(){return;}fn points(value:&serde_json::Value,out:&mut Vec<Point>){if let Some(a)=value.as_array(){if a.len()>=2&&a[0].is_number(){if let (Some(x),Some(y))=(a[0].as_f64(),a[1].as_f64()){out.push([x,y]);}}else{for v in a{points(v,out);}}}}
+        if !self.region_neighbors.is_empty()&&!self.adjacency.is_empty(){return;}fn points(value:&serde_json::Value,out:&mut Vec<Point>){if let Some(a)=value.as_array(){if a.len()>=2&&a[0].is_number(){if let (Some(x),Some(y))=(a[0].as_f64(),a[1].as_f64()){out.push([x,y]);}}else{for v in a{points(v,out);}}}}
         let mut vertices=HashMap::<(i64,i64),Vec<u32>>::new();
         for r in regions{if let Some(g)=&r.geometry{let mut coords=vec![];points(&g["coordinates"],&mut coords);let unique:std::collections::HashSet<_>=coords.into_iter().map(|p|((p[0]*1000.).round() as i64,(p[1]*1000.).round() as i64)).collect();for point in unique{vertices.entry(point).or_default().push(r.id);}}}
         let mut pairs=HashMap::<(u32,u32),usize>::new();for ids in vertices.values(){for a in 0..ids.len(){for b in a+1..ids.len(){let pair=(ids[a].min(ids[b]),ids[a].max(ids[b]));*pairs.entry(pair).or_default()+=1;}}}
         self.region_neighbors=pairs.into_iter().filter(|(_,count)|*count>=2).map(|(pair,_)|pair).collect();
+        self.region_neighbors.sort_unstable();
+        // Table de voisinage des provinces, utilisée pour les déplacements et le front des divisions.
+        self.adjacency.clear();
+        for &(a,b) in &self.region_neighbors{self.adjacency.entry(a).or_default().push(b);self.adjacency.entry(b).or_default().push(a);}
+        for list in self.adjacency.values_mut(){list.sort_unstable();}
     }
     pub(crate) fn border_claims(&self,n:&Nation,winner:&str,loser:&str)->Vec<u32>{
         let owner=|id:u32|self.region_weights.iter().find(|r|r.region_id==id).map(|r|n.controls.iter().find(|c|c.region_id==id).map(|c|if c.occupied{c.original.as_str()}else{c.owner.as_str()}).unwrap_or(&r.country));

@@ -6,9 +6,9 @@ use std::time::Duration as WallDuration;
 
 pub const SPEEDS: [u32; 4] = [1, 6, 24, 168];
 /// Version des règles avec laquelle une partie a été créée : carte (provinces et villes) et système militaire.
-/// 2 : carte GameGPT. 3 : assauts de province, sans munitions ni carburant.
+/// 2 : carte GameGPT. 3 : assauts de province, sans munitions ni carburant. 4 : divisions et front par province. 5 : zones militaires et armées.
 /// Une partie d’une autre version est refusée.
-pub const MAP_VERSION: u32 = 3;
+pub const MAP_VERSION: u32 = 5;
 #[derive(Clone, Serialize, Deserialize, Default)]
 pub struct Country {
     pub code: String,

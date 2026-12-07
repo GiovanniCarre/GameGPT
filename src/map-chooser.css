@@ -1,0 +1,33 @@
+/* Sélecteur de cartes (en bas à droite) : onglets à icônes et légende militaire en pastilles. */
+.immersive-game section.map-type-control{padding:8px;border-radius:14px;backdrop-filter:blur(14px);
+  background:linear-gradient(180deg,color-mix(in srgb,var(--color-primary) 92%,transparent),color-mix(in srgb,var(--color-primary-dark) 94%,transparent));
+  border:1px solid color-mix(in srgb,var(--color-surface) 10%,transparent);box-shadow:0 10px 30px color-mix(in srgb,var(--color-primary-dark) 45%,transparent)}
+.immersive-game section.map-type-control nav{gap:4px;padding:3px;margin-bottom:8px;border-radius:10px;background:color-mix(in srgb,var(--color-primary-dark) 70%,transparent)}
+.immersive-game section.map-type-control nav button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:44px;padding:5px 2px;border-radius:8px;
+  font:600 10px var(--font-body);letter-spacing:.2px;transition:background .18s,color .18s,transform .18s}
+.immersive-game section.map-type-control nav button svg{opacity:.75;transition:opacity .18s}
+.immersive-game section.map-type-control nav button:hover svg,.immersive-game section.map-type-control nav button.active svg{opacity:1}
+.immersive-game section.map-type-control nav button.active{box-shadow:0 4px 14px color-mix(in srgb,var(--color-accent) 35%,transparent)}
+.immersive-game section.map-type-control>small{min-height:0;margin:0 2px 6px;font-size:10px;letter-spacing:.6px;text-transform:uppercase;color:color-mix(in srgb,var(--color-surface) 55%,transparent)}
+
+/* Carte militaire : l’onglet actif passe au rouge sombre et la légende devient une grille de pastilles. */
+.immersive-game section.map-type-control.military-compact{border-color:color-mix(in srgb,var(--data-enemy) 35%,transparent)}
+.immersive-game section.map-type-control.military-compact>small{display:block}
+.immersive-game section.map-type-control.military-compact nav button.active{background:linear-gradient(160deg,color-mix(in srgb,var(--data-enemy) 75%,#000),color-mix(in srgb,var(--data-enemy) 45%,#000));
+  border-color:color-mix(in srgb,var(--data-enemy) 70%,transparent);color:var(--color-surface);box-shadow:0 4px 16px color-mix(in srgb,var(--data-enemy) 35%,transparent)}
+.immersive-game section.map-type-control.military-compact .map-key{margin-top:0}
+.military-key{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.military-key .key-chip{display:flex;align-items:center;gap:6px;padding:5px 7px;border-radius:7px;font:600 10px var(--font-body);color:var(--color-surface-muted);
+  background:color-mix(in srgb,var(--color-surface) 5%,transparent);border:1px solid color-mix(in srgb,var(--color-surface) 7%,transparent)}
+.military-key .key-chip i{flex:none;width:11px;height:11px;border-radius:3px;background:var(--chip);box-shadow:0 0 0 2px color-mix(in srgb,var(--chip) 25%,transparent)}
+.military-key .us{--chip:var(--data-us)}.military-key .enemy{--chip:var(--data-enemy)}.military-key .ally{--chip:var(--data-ally)}.military-key .neutral{--chip:var(--data-neutral)}
+.military-key .occupied{--chip:var(--data-enemy)}
+.military-key .occupied i{background:repeating-linear-gradient(135deg,var(--chip) 0 2px,transparent 2px 4px);border:1px solid var(--chip);box-sizing:border-box}
+.military-key .assault{--chip:#ffc995}
+.military-key .rebels{--chip:#ffb0a3}
+.military-key .rebels i{border-radius:50%;background:#5c1115;border:2px solid var(--chip);box-sizing:border-box}
+.military-key .assault i{border-radius:50%;background:transparent;border:2px solid var(--chip);box-sizing:border-box;animation:key-pulse 1.8s ease-in-out infinite}
+@keyframes key-pulse{50%{box-shadow:0 0 0 4px color-mix(in srgb,var(--chip) 15%,transparent)}}
+.military-key small{grid-column:span 2;margin-top:3px;font-size:10px;text-align:center;color:color-mix(in srgb,var(--color-surface) 45%,transparent)}
+@media(max-width:760px){.immersive-game section.map-type-control nav button{min-height:36px}.immersive-game section.map-type-control nav button span{font-size:9px}}
+@media(prefers-reduced-motion:reduce){.military-key .assault i{animation:none}}

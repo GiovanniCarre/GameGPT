@@ -24,7 +24,7 @@ impl Operations {
             let ratio=(total-reduction)/total;
             for group in self.groups.iter_mut().filter(|g|g.country==*code&&g.status!="destroyed"){
                 group.personnel*=ratio;group.nominal*=ratio;group.equipment*=ratio;
-                if group.personnel<1.{group.status="destroyed".into();group.destination=None;group.attack_target=None;group.ai_plan=None;}
+                if group.personnel<1.{group.status="destroyed".into();group.destination=None;group.destination_region=None;group.attack_target=None;group.ai_plan=None;group.route.clear();group.attack_zone=None;group.destination_zone=None;}
             }
             self.report(hour,None,code,format!("Démobilisation progressive : {:.0} militaires retournent à la vie civile après la guerre.",reduction));
         }
@@ -85,7 +85,7 @@ impl Operations {
                 let available_population=r.population*(1.-occupation);
                 let room=(available_population*0.03-trained).min(self.army_ceiling(&code,hour)-trained).max(0.);
                 let country_count=self.groups.iter().filter(|g|g.country==code&&g.status!="destroyed").count();
-                let slots=40_usize.saturating_sub(country_count).min(4096_usize.saturating_sub(self.groups.len()));
+                let slots=300_usize.saturating_sub(country_count).min(4096_usize.saturating_sub(self.groups.len()));
                 if !surrendered&&recruit_due&&trained<ideal*0.85&&budget>5.&&slots>0{
                     let branch=if emergency||self.groups.iter().filter(|g|g.country==code&&g.status!="destroyed"&&g.branch=="infantry").map(|g|g.personnel).sum::<f64>()<ideal*0.5{"infantry"}else{"armor"};
                     let price=if branch=="infantry"{0.025}else{0.06};
@@ -95,7 +95,7 @@ impl Operations {
                     let group_limit=((trained+people)*0.10).max(100.);let parts=(people/group_limit).ceil() as usize;
                     if people>=100.&&parts<=slots{
                         let formation=if emergency{336}else if threatened{504}else{720};
-                        for _ in 0..parts{let unit_people=people/parts as f64;let id=self.id();self.groups.push(Group{id,country:code.clone(),name:format!("Renfort {} #{id}",code),branch:branch.into(),personnel:unit_people,nominal:unit_people,equipment:equipment(branch,unit_people),position:base.position,destination:None,destination_region:None,base_id:base.id,automatic:true,ready_hour:hour+formation,cooldown:hour,status:"training".into(),attack_target:None,stationed_since:None,movement_history:vec![],organization:if emergency{0.6}else if threatened{0.8}else{1.},ai_plan:None});}
+                        for _ in 0..parts{let unit_people=people/parts as f64;let id=self.id();self.groups.push(Group{id,country:code.clone(),name:format!("Renfort {} #{id}",code),branch:branch.into(),personnel:unit_people,nominal:unit_people,equipment:equipment(branch,unit_people),position:base.position,destination:None,destination_region:None,base_id:base.id,automatic:true,ready_hour:hour+formation,cooldown:hour,status:"training".into(),attack_target:None,stationed_since:None,movement_history:vec![],organization:if emergency{0.6}else if threatened{0.8}else{1.},ai_plan:None,region_id:base.region_id,route:vec![],progress:0.,attack_zone:None,zone_id:0,destination_zone:None,army:None});}
                         budget-=people*price;self.ai_countries[index].last_recruit=Some(hour);
                         if emergency||threatened{self.report(hour,None,&code,format!("Mobilisation {} : {:.0} militaires en formation, disponibles dans {} jours. Coût {:.1} millions {} ; effectifs limités par les bases, la population et le budget.",if emergency{"d’urgence"}else{"renforcée"},people,formation/24,people*price,r.currency));}
                     }

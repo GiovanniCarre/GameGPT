@@ -18,7 +18,7 @@ export function MinistryOverview({economy,policy,change,accounts,open}:{economy:
   </>;
 }
 
-export function MinistryPanel({sector,economy,policy,change,accounts,estimating,prisons}:{sector:Sector;economy:EconomyView;policy:EconomicPolicy;change:(next:EconomicPolicy)=>void;accounts:Accounts|null;estimating:boolean;prisons?:Presidency['prisons']}) {
+export function MinistryPanel({sector,economy,policy,change,accounts,estimating}:{sector:Sector;economy:EconomyView;policy:EconomicPolicy;change:(next:EconomicPolicy)=>void;accounts:Accounts|null;estimating:boolean;prisons?:Presidency['prisons']}) {
   const index=sector.index;
   const Icon=sectorIcons[sector.icon];
   const currency=economy.profile.currency;
@@ -37,7 +37,6 @@ export function MinistryPanel({sector,economy,policy,change,accounts,estimating,
     <div className="ministry-screen-heading"><div className="ministry-emblem"><Icon size={29}/></div><div><div className="eyebrow">PORTEFEUILLE · {economy.ministries[index]}</div><h2>{sector.title}</h2><p>{sector.mission}</p></div></div>
     <div className="ministry-minister"><Users size={17}/><div><span>Ministre</span><strong>{sector.minister}</strong></div><span className="ministry-draft-badge">Projet de budget</span></div>
     <div className="ministry-summary"><article><span>Enveloppe du projet / an</span><strong>{money(budget,currency)}</strong><small>{estimating?'Estimation en cours…':`${budget-activeBudget>=0?'+':''}${money(budget-activeBudget,currency)} par rapport à la loi active`}</small></article><article><span>{sector.benchmark}</span><strong>{decimal(economy.services[index],0)} <small>/ 100</small></strong><small>Capacité actuelle · base 100 au départ</small></article></div>
-    {index===5&&prisons?.initialized&&<section className="prison-balance"><strong>Situation pénitentiaire de la partie</strong><div><span><small>Détenus</small><b>{decimal(prisons.prisoners,0)}</b></span><span><small>Places disponibles</small><b>{decimal(prisons.capacity,0)}</b></span><span><small>Occupation</small><b>{decimal(prisons.occupancy,1)} %</b></span></div><p>La capacité suit progressivement les moyens du programme Prisons sur trois ans. Les tribunaux influencent les sorties ; emploi et moyens policiers influencent les admissions. Baseline et coefficients sont des paramètres de jeu.</p></section>}
     <section className="ministry-budget"><h3>Financement du ministère</h3><p>Augmentez ou réduisez l’enveloppe totale. Un financement supplémentaire accroît les dépenses du pays ; son effet sur les moyens prend du temps.</p><PolicySlider label={`Budget ${sector.title}`} value={policy.ministry_multipliers[index]*100} min={25} max={300} step={1} unit="% du budget de référence" change={setBudget}/><label className="budget-indexation"><input type="checkbox" checked={policy.index_budgets} onChange={event=>change({...policy,index_budgets:event.target.checked})}/>Indexer tous les budgets sur les prix à la consommation</label></section>
     <div className="economy-section-title"><h2>Répartir les priorités</h2><span>Total : {decimal(allocations.reduce((sum,value)=>sum+value,0),0)} % de l’enveloppe</span></div>
     <div className="ministry-programs">{sector.programs.map((name,program)=>{

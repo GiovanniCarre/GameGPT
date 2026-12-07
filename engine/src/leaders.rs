@@ -24,7 +24,7 @@ pub fn leader(code: &str, continent: &str) -> Value {
     };
     let seed = code.bytes().fold(2166136261_u32, |hash, byte| (hash ^ u32::from(byte)).wrapping_mul(16777619));
     let generated = format!("{} {}", first[seed as usize % first.len()], last[(seed.rotate_left(13) as usize) % last.len()]);
-    let title = if matches!(code, "FRA" | "USA" | "BRA") { "Président du scénario" } else { "Chef de l’État du scénario" };
+    let title = if matches!(code, "FRA" | "USA" | "BRA") { "Président" } else { "Chef de l’État" };
     let name = fixed.map(|value| value.to_owned()).unwrap_or(generated);
-    json!({"name":name,"title":title,"fictional":true,"description":"Personnage fictif du jeu ; ne représente pas le titulaire réel de cette fonction."})
+    json!({"name":name,"title":title,"fictional":true,"description":""})
 }

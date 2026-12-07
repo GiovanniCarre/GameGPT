@@ -63,6 +63,73 @@ function labelPoint(polygon:Polygon):Position{
   }
   return best;
 }
+// Noms de pays « grande stratégie » : le nom suit l’axe principal du pays, en courbe,
+// et sa taille dépend de la longueur et de l’épaisseur de la terre qui le porte.
+// Coordonnées Mercator en pixels du monde au zoom 0 (512 px de large, tuiles MapLibre).
+const toPx=([lng,lat]:Position):[number,number]=>{const φ=Math.max(-85,Math.min(85,lat))*Math.PI/180;return [(lng+180)/360*512,(1-Math.log(Math.tan(Math.PI/4+φ/2))/Math.PI)/2*512];};
+const toLngLat=([x,y]:[number,number]):Position=>[x/512*360-180,Math.atan(Math.sinh(Math.PI*(1-2*y/512)))*180/Math.PI];
+function centreLine(polygon:Polygon,name:string):{line:Position[];fit:number;spacing:number}|null{
+  const ring=polygon[0].map(toPx);if(ring.length<4)return null;
+  let cx=0,cy=0;for(const [x,y] of ring){cx+=x;cy+=y;}cx/=ring.length;cy/=ring.length;
+  let sxx=0,syy=0,sxy=0;for(const [x,y] of ring){sxx+=(x-cx)**2;syy+=(y-cy)**2;sxy+=(x-cx)*(y-cy);}
+  const angle=Math.atan2(2*sxy,sxx-syy)/2;
+  let ux=Math.cos(angle),uy=Math.sin(angle);
+  // Lecture de gauche à droite ; un pays presque vertical se lit de bas en haut.
+  if(ux<-1e-6||(Math.abs(ux)<1e-6&&uy>0)){ux=-ux;uy=-uy;}
+  const vx=-uy,vy=ux;
+  let a0=Infinity,a1=-Infinity;for(const [x,y] of ring){const t=(x-cx)*ux+(y-cy)*uy;a0=Math.min(a0,t);a1=Math.max(a1,t);}
+  const samples:{t:number;s:number;w:number}[]=[];
+  const steps=28;
+  for(let i=0;i<=steps;i++){
+    const t=a0+(a1-a0)*(.06+.88*i/steps);
+    const px=cx+t*ux,py=cy+t*uy;const cuts:number[]=[];
+    for(let k=0,j=ring.length-1;k<ring.length;j=k++){
+      const [x1,y1]=ring[j],[x2,y2]=ring[k];
+      const t1=(x1-px)*ux+(y1-py)*uy,t2=(x2-px)*ux+(y2-py)*uy;
+      if((t1>0)===(t2>0))continue;
+      const r=t1/(t1-t2),qx=x1+(x2-x1)*r,qy=y1+(y2-y1)*r;
+      cuts.push((qx-px)*vx+(qy-py)*vy);
+    }
+    cuts.sort((a,b)=>a-b);
+    let best:{s:number;w:number}|null=null;
+    for(let k=0;k+1<cuts.length;k+=2){const w=cuts[k+1]-cuts[k];if(!best||w>best.w)best={s:(cuts[k]+cuts[k+1])/2,w};}
+    if(best)samples.push({t,...best});
+  }
+  if(samples.length<3)return null;
+  const widths=samples.map(s=>s.w).sort((a,b)=>a-b);
+  const thickness=widths[Math.floor(widths.length*.5)];
+  // On garde le corps du pays : les pointes trop fines (péninsules, isthmes) ne portent pas le nom.
+  const body=samples.filter(s=>s.w>=thickness*.4);
+  const kept=body.length>=3?body:samples;
+  // Lissage fort pour une courbe douce et lisible.
+  const smooth=kept.map((_,i)=>{let sum=0,n=0;for(let k=Math.max(0,i-3);k<=Math.min(kept.length-1,i+3);k++){sum+=kept[k].s;n++;}return sum/n;});
+  const points=kept.map((s,i)=>[cx+s.t*ux+smooth[i]*vx,cy+s.t*uy+smooth[i]*vy] as [number,number]);
+  let length=0;for(let i=1;i<points.length;i++)length+=Math.hypot(points[i][0]-points[i-1][0],points[i][1]-points[i-1][1]);
+  if(length<=0)return null;
+  const chars=Math.max(3,name.length);
+  // Largeur d’une capitale Arial ≈ 0,68 em ; le nom couvre environ 75 % du tracé, sans dépasser l’épaisseur du pays.
+  const byLength=length*.75/(chars*.82),byThickness=thickness*.5;
+  const fit=Math.min(byLength,byThickness);
+  // Taille limitée par l’épaisseur : on espace les lettres pour occuper la longueur (effet carte d’état-major).
+  const spacing=Math.max(.1,Math.min(1.4,length*.75/(chars*fit)-.68));
+  return {line:points.map(toLngLat),fit,spacing};
+}
+const lineCache=new WeakMap<FeatureCollection,FeatureCollection>();
+/** Un tracé par pays pour poser son nom le long de sa forme ; `fit` = taille du texte en px au zoom 0. */
+export function countryLabelLines(collection:FeatureCollection):FeatureCollection{
+  const cached=lineCache.get(collection);if(cached)return cached;
+  const features:Feature[]=[];
+  for(const feature of collection.features){
+    const polygons=polygonsOf(feature);if(!polygons.length)continue;
+    const largest=polygons.reduce((a,b)=>ringArea(b[0])>ringArea(a[0])?b:a);
+    const name=String(feature.properties?.NAME_FR||feature.properties?.ADMIN||'');
+    const label=centreLine(largest,name);if(!label)continue;
+    features.push({type:'Feature',properties:{...feature.properties,label_fit:label.fit,label_spacing:label.spacing},geometry:{type:'LineString',coordinates:label.line}});
+  }
+  const result:FeatureCollection={type:'FeatureCollection',features};
+  lineCache.set(collection,result);return result;
+}
+
 const labelCache=new WeakMap<FeatureCollection,FeatureCollection>();
 /** Une seule étiquette par territoire, placée au cœur de sa plus grande terre. */
 export function labelPoints(collection:FeatureCollection):FeatureCollection{

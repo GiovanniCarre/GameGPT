@@ -105,8 +105,8 @@ impl Counterpowers {
             }
             if let Some(id)=r.group {let g=n.operations.groups.iter().find(|g|g.id==id&&g.country==e.profile.code&&g.status!="destroyed"&&g.personnel>=1000.);
                 if g.is_none(){self.revolts[i].group=None;self.revolts[i].resolve_hour=None;self.revolts[i].response="".into();notes.push(format!("{} : l’unité affectée à la révolte est indisponible. Choisissez une autre réponse.",r.name));}
-                else if distance(g.unwrap().position,r.position)<30.&&r.resolve_hour.is_none(){self.revolts[i].resolve_hour=Some(hour+24);}
-                else if distance(g.unwrap().position,r.position)>=30.{self.revolts[i].resolve_hour=None;}
+                else{let g=g.unwrap();let arrived=(g.region_id==r.region_id&&g.route.is_empty()&&g.attack_zone.is_none())||distance(g.position,r.position)<30.;
+                    if arrived&&r.resolve_hour.is_none(){self.revolts[i].resolve_hour=Some(hour+24);}else if !arrived{self.revolts[i].resolve_hour=None;}}
             }
             if self.revolts[i].resolve_hour.is_some_and(|h|hour>=h){let mut civilians=0.;let mut soldiers=0.;let mediation=if n.development.has("civic_mediation"){15.}else{0.};
                 let reduction=match r.response.as_str(){"concessions"=>65.,"dialogue"=>25.+mediation+n.popularity*0.15,"police"=>e.services[4]*0.4,_=>{civilians=(r.participants*0.005*r.intensity/100.).max(1.);soldiers=r.participants*0.0005;80.}};

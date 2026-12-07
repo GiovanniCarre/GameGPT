@@ -4,7 +4,9 @@ import {useGameSounds} from './useGameSounds';
 import {FrontTabs,ShortcutHelp,frontTargets,type FrontTarget} from './FrontTabs';
 import {setSoundSettings,soundSettings} from './sound';
 import {CountryActions,CountryActionDialog,type CountryContext,type CountryAction} from './CountryActions';
-import {branches,type MilitaryEntity,type TacticalOrder} from './operations';
+import {branches,type MilitaryEntity,type OperationDecision,type TacticalOrder} from './operations';
+import {loadZones,type ZoneAtlas} from './zones';
+import {ArmyBar} from './ArmyBar';
 import './operations.css';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 // Les fenêtres de gestion sont chargées à la première ouverture : la carte démarre plus vite.
@@ -17,7 +19,7 @@ const GovernmentPanels=lazy(()=>import('./GovernmentPanels').then(m=>({default:m
 const EuropeanUnionPanel=lazy(()=>import('./EuropeanUnionPanel').then(m=>({default:m.EuropeanUnionPanel})));
 import { Globe2, Search, Plus, Minus, Maximize, Compass, X,Landmark,Keyboard } from 'lucide-react';
 import { buildIndex, placeName, countryName, searchPlaces, type Kind, type Place } from './geography';
-import { WorldMap, mapTitles, type AtlasData, type MapMode, type WorldMapHandle } from './WorldMap';
+import { WorldMap, type AtlasData, type MapMode, type WorldMapHandle } from './WorldMap';
 import { useGame, type PlayableCountry } from './useGame';
 import { GameControls } from './GameControls';
 import { CountryMenu } from './CountryMenu';
@@ -67,6 +69,10 @@ export default function App() {
   const [countryAction,setCountryAction]=useState<CountryAction|null>(null);
   const [militaryEntity,setMilitaryEntity]=useState<MilitaryEntity|null>(null);
   const [commandGroup,setCommandGroup]=useState<number|null>(null);
+  const [extraGroups,setExtraGroups]=useState<number[]>([]);
+  const [selectedArmy,setSelectedArmy]=useState<number|null>(null);
+  const [zones,setZones]=useState<ZoneAtlas|null>(null);
+  useEffect(()=>{if(commandGroup==null){setExtraGroups([]);setSelectedArmy(null);}},[commandGroup]);
   const salvo=1;
   const [warCampaign,setWarCampaign]=useState<number|null>(null);
   const [tacticalNotice,setTacticalNotice]=useState('');
@@ -89,6 +95,13 @@ export default function App() {
   const [diplomaticMetric,setDiplomaticMetric]=useState('trust');
   const [searchOpen,setSearchOpen]=useState(false);
   const { game, error: gameError, busy, control, newGame,enact,act,loadSave } = useGame();
+  const armyMembers=useMemo(()=>selectedArmy==null?[]:(game?.nation?.operations?.groups||[]).filter(g=>g.army===selectedArmy&&g.country===game?.country?.code&&g.status!=='destroyed').map(g=>g.id),[selectedArmy,game]);
+  const commandGroups=useMemo(()=>selectedArmy!=null?armyMembers:commandGroup==null?[]:[commandGroup,...extraGroups.filter(id=>id!==commandGroup)],[selectedArmy,armyMembers,commandGroup,extraGroups]);
+  // Divisions nationales sélectionnées hors de toute armée : elles peuvent former une armée.
+  const looseDivisions=useMemo(()=>selectedArmy!=null?[]:commandGroups.filter(id=>game?.nation?.operations?.groups.some(g=>g.id===id&&g.country===game?.country?.code&&(g.branch==='infantry'||g.branch==='armor')&&g.status!=='destroyed')),[selectedArmy,commandGroups,game]);
+  useEffect(()=>{let live=true;loadZones().then(z=>{if(live)setZones(z);}).catch(()=>console.warn('Zones militaires indisponibles : lancez npm run data:zones.'));return()=>{live=false;};},[]);
+  // Armée dissoute ou sans division : sélection levée.
+  useEffect(()=>{if(selectedArmy!=null&&!armyMembers.length){setSelectedArmy(null);setCommandGroup(null);setMilitaryEntity(null);}},[selectedArmy,armyMembers]);
   useGameSounds(game);
   const achievementState=useAchievements(game);
   const [helpOpen,setHelpOpen]=useState(false);
@@ -154,12 +167,55 @@ export default function App() {
   const ownCapital=useMemo(()=>game?.country&&data?String(data.cities.features.find(feature=>feature.properties?.ADM0_A3===game.country?.code&&feature.properties?.FEATURECLA==='Admin-0 capital')?.properties?.NAME||''):'',[game?.country?.code,data]);
   const capital=useMemo(()=>inspectedCountry&&data?String(data.cities.features.find(feature=>feature.properties?.ADM0_A3===inspectedCountry.feature.properties?.ADM0_A3&&feature.properties?.FEATURECLA==='Admin-0 capital')?.properties?.NAME||''):'',[inspectedCountry,data]);
 
-  function pickEntity(entity:MilitaryEntity){selectionRequest.current++;setCountryContext(null);setInspectedCountry(null);setMilitaryEntity(entity);const group=entity.kind==='group'?game?.nation?.operations?.groups.find(g=>g.id===entity.id):undefined;setCommandGroup(group&&group.country===game?.country?.code?group.id:null);}
+  function pickEntity(entity:MilitaryEntity,additive?:boolean){
+    // Maj+clic sur une autre division nationale : elle rejoint (ou quitte) la sélection.
+    const own=entity.kind==='group'?game?.nation?.operations?.groups.find(g=>g.id===entity.id&&g.country===game?.country?.code&&(g.branch==='infantry'||g.branch==='armor')):undefined;
+    if(additive&&own&&commandGroup!=null&&own.id!==commandGroup){setExtraGroups(list=>list.includes(own.id)?list.filter(id=>id!==own.id):[...list,own.id]);return;}
+    setExtraGroups([]);setSelectedArmy(null);selectionRequest.current++;setCountryContext(null);setInspectedCountry(null);setMilitaryEntity(entity);const group=entity.kind==='group'?game?.nation?.operations?.groups.find(g=>g.id===entity.id):undefined;setCommandGroup(group&&group.country===game?.country?.code?group.id:null);}
+  /** Pion de divisions cliqué ou rectangle de sélection : toutes les divisions de la pile. */
+  function pickStack(ids:number[],additive:boolean){
+    const own=ids.filter(id=>game?.nation?.operations?.groups.some(g=>g.id===id&&g.country===game?.country?.code));
+    if(!own.length)return;
+    if(additive&&commandGroup!=null&&selectedArmy==null){
+      const current=new Set(commandGroups);const all=own.every(id=>current.has(id));
+      const next=all?commandGroups.filter(id=>!own.includes(id)):[...commandGroups,...own.filter(id=>!current.has(id))];
+      if(!next.length){setMilitaryEntity(null);setCommandGroup(null);return;}
+      setCommandGroup(next[0]);setExtraGroups(next.slice(1));setMilitaryEntity({kind:'group',id:next[0]});return;
+    }
+    if(!additive&&selectedArmy==null&&own.length===commandGroups.length&&own.every(id=>commandGroups.includes(id))){selectionRequest.current++;setMilitaryEntity(null);setCommandGroup(null);return;}
+    selectionRequest.current++;setSelectedArmy(null);setCountryContext(null);setInspectedCountry(null);
+    setCommandGroup(own[0]);setExtraGroups(own.slice(1));setMilitaryEntity({kind:'group',id:own[0]});
+  }
+  function selectArmy(army:number|null){
+    const ids=army==null?[]:(game?.nation?.operations?.groups||[]).filter(g=>g.army===army&&g.status!=='destroyed').map(g=>g.id);
+    if(army==null||!ids.length){setSelectedArmy(null);setMilitaryEntity(null);setCommandGroup(null);return;}
+    selectionRequest.current++;setCountryContext(null);setInspectedCountry(null);
+    setCommandGroup(ids[0]);setExtraGroups([]);setMilitaryEntity({kind:'group',id:ids[0]});setSelectedArmy(army);
+  }
+  const countryLabel=useCallback((code:string)=>{const f=data?.countries.features.find(v=>v.properties?.ADM0_A3===code);return f?placeName('countries',f.properties||{}):code;},[data]);
+  async function armyOrder(decision:OperationDecision){if(busy)return null;return act({action:'operations',decision});}
+  async function assignFront(country:string|null){
+    const army=game?.nation?.operations?.armies?.find(a=>a.id===selectedArmy);if(!army)return;
+    if(!country){setTacticalNotice('Cliquez près d’une frontière terrestre avec un autre pays. Échap pour désélectionner l’armée.');return;}
+    const result=await armyOrder({kind:'assign_army',army:army.id,country});
+    if(result)setTacticalNotice(`${army.name} : affectée à la frontière avec ${countryLabel(country)}. Ses divisions s’y répartissent.`);
+  }
   async function orderOnMap(order:TacticalOrder){
     const group=game?.nation?.operations?.groups.find(g=>g.id===commandGroup&&g.country===game?.country?.code&&g.status!=='destroyed');
     if(!group||busy||commandPending.current)return;
     commandPending.current=true;setCountryContext(null);setTacticalNotice('');
     try {
+      // Divisions : l’ordre porte sur la zone cliquée, déplacement chez soi ou attaque chez l’ennemi.
+      if(group.branch==='infantry'||group.branch==='armor'){
+        if(order.zone==null){setTacticalNotice('Les divisions se déplacent uniquement sur terre : choisissez une zone.');return;}
+        const army=game?.nation?.operations?.armies?.find(a=>a.id===selectedArmy);
+        if(army){const result=await act({action:'operations',decision:{kind:'move_army',army:army.id,zone:order.zone}});if(result)setTacticalNotice(`${army.name} : ordre transmis${army.front?', affectation à la frontière levée':''}. Zone à vous : déplacement ; zone ennemie : attaque.`);return;}
+        const ids=commandGroups.filter(id=>game?.nation?.operations?.groups.some(g=>g.id===id&&g.status!=='destroyed'&&(g.branch==='infantry'||g.branch==='armor')));
+        let done=0;
+        for(const id of ids){const result=await act({action:'operations',decision:{kind:'move_division',group:id,zone:order.zone}});if(result)done++;}
+        if(done)setTacticalNotice(`${done>1?`${done} divisions`:group.name} : ordre transmis. Zone à vous : déplacement ; zone ennemie : attaque.`);
+        return;
+      }
       let entity=order.entity,snapshot=game;
       if(order.placeId){const found=snapshot?.nation?.operations?.cities.find(c=>c.place_id===order.placeId);if(found)entity={kind:'city',id:found.id};else{snapshot=await act({action:'operations',decision:{kind:'inspect_city',place_id:order.placeId}});const city=snapshot?.nation?.operations?.cities.find(c=>c.place_id===order.placeId);if(!city)return;entity={kind:'city',id:city.id};}}
       const o=snapshot?.nation?.operations;
@@ -196,16 +252,17 @@ export default function App() {
     window.addEventListener('keydown',keydown);return()=>window.removeEventListener('keydown',keydown);
   },[]);
   return <div className={`app map-game immersive-game${picking?' picking':''}`}>
-    <div className="game-topbar"><div className="topbar-left">{game?.country&&<NationEmblem game={game} open={()=>{setWindow(null);setAppointment(null);setCountryContext(null);setInspectedCountry(null);setNationOpen(true);}}/>}<GameControls game={game} busy={busy} control={control} menu={()=>void openMenu()}/>{game?.nation?.institutions?.government==='caretaker'&&game.nation.institutions.president!=='removed'&&game.nation.counterpowers?.regime!=='empire'&&<button className="cabinet-shortcut" onClick={()=>openWindow({section:'politics',page:'cabinet',title:'Former le gouvernement'})}>Gouvernement →</button>}</div></div>
-    <main>{data && <WorldMap ref={map} data={data} picking={picking} playable={playableCodes} mode={mode} level={level} regionsVisible={regionsVisible} citiesVisible={citiesVisible} selected={selected} playerCode={game?.country?.code || null} operations={game?.nation?.operations} selectedEntity={militaryEntity} onWarInspect={id=>{setWarCampaign(id);setWindow(null);setMilitaryEntity(null);setCommandGroup(null);setCountryContext(null);setAppointment(null);}} onEntitySelect={pickEntity} onDeselect={()=>{selectionRequest.current++;setMilitaryEntity(null);setCommandGroup(null);}} commandGroup={commandGroup} onTacticalOrder={order=>void orderOnMap(order)} onSelect={selectPlace} onInspectCountry={inspectCountry} onView={setPosition} onReady={onReady} onDetailStatus={setDetailStatus} territorialControls={territorialControls} foreignWars={foreignWars} military={militaryMapState} elapsedHours={game?.elapsed_hours||0} running={game?.running??false} countryStates={mapCountries} economicMetric={economicMetric} diplomaticMetric={diplomaticMetric} revolts={game?.nation?.counterpowers?.revolts} allies={game?.nation?.relations.filter(r=>r.alliance).map(r=>r.code)} onRevoltInspect={()=>openWindow({section:'population',page:'revolts',title:'Révoltes régionales'})} onMilitaryInspect={()=>openWindow({section:'defense',page:'reports',title:'Batailles et rapports de guerre'})}/>}<div className="map-vignette"/>
+    {game?.country&&!showMenu&&<NationEmblem game={game} open={()=>{setWindow(null);setAppointment(null);setCountryContext(null);setInspectedCountry(null);setNationOpen(true);}}/>}
+    <div className={`game-topbar${game?.country&&!showMenu?' with-emblem':''}`}><div className="topbar-left"><GameControls game={game} busy={busy} control={control} menu={()=>void openMenu()}/>{game?.nation?.institutions?.government==='caretaker'&&game.nation.institutions.president!=='removed'&&game.nation.counterpowers?.regime!=='empire'&&<button className="cabinet-shortcut" onClick={()=>openWindow({section:'politics',page:'cabinet',title:'Former le gouvernement'})}>Gouvernement →</button>}</div></div>
+    <main>{data && <WorldMap ref={map} data={data} picking={picking} playable={playableCodes} mode={mode} level={level} regionsVisible={regionsVisible} citiesVisible={citiesVisible} selected={selected} playerCode={game?.country?.code || null} operations={game?.nation?.operations} selectedEntity={militaryEntity} onWarInspect={id=>{setWarCampaign(id);setWindow(null);setMilitaryEntity(null);setCommandGroup(null);setCountryContext(null);setAppointment(null);}} onEntitySelect={pickEntity} onDeselect={()=>{selectionRequest.current++;setMilitaryEntity(null);setCommandGroup(null);}} commandGroup={commandGroup} commandGroups={commandGroups} zones={zones} selectedArmy={selectedArmy} onArmyFront={country=>void assignFront(country)} onStackSelect={pickStack} onTacticalOrder={order=>void orderOnMap(order)} onSelect={selectPlace} onInspectCountry={inspectCountry} onView={setPosition} onReady={onReady} onDetailStatus={setDetailStatus} territorialControls={territorialControls} foreignWars={foreignWars} military={militaryMapState} elapsedHours={game?.elapsed_hours||0} running={game?.running??false} countryStates={mapCountries} economicMetric={economicMetric} diplomaticMetric={diplomaticMetric} revolts={game?.nation?.counterpowers?.revolts} allies={game?.nation?.relations.filter(r=>r.alliance).map(r=>r.code)} onRevoltInspect={()=>openWindow({section:'population',page:'revolts',title:'Révoltes régionales'})} onMilitaryInspect={()=>openWindow({section:'defense',page:'reports',title:'Batailles et rapports de guerre'})}/>}<div className="map-vignette"/>
       {game?.has_game&&!showMenu&&<AdvisorDialog key={`${game.engine_id}-${game.country?.code}`} game={game} busy={busy} act={act} open={openWindow} onMeeting={id=>openAppointment({id})}/>}
       <div className="map-quick-tools"><button aria-label="Rechercher un lieu" title="Rechercher un lieu ( / )" onClick={()=>setSearchOpen(v=>!v)}><Search size={18}/></button><button aria-label="Raccourcis clavier" title="Raccourcis clavier ( ? )" onClick={()=>setHelpOpen(true)}><Keyboard size={18}/></button></div>
       {game?.has_game&&!showMenu&&<FrontTabs game={game} targets={fronts} go={goFront}/>}
       {helpOpen&&<ShortcutHelp close={()=>setHelpOpen(false)}/>}
       {searchOpen&&<div className="floating-search"><div className="search-wrap"><Search size={17}/><input autoFocus aria-label="Pays, région ou ville" placeholder="Pays, région, ville…" value={query} onChange={e=>setQuery(e.target.value)}/><button onClick={()=>setSearchOpen(false)} aria-label="Fermer"><X size={16}/></button></div>{query.trim().length>=2&&<div className="results">{results.length?results.map(p=><button key={`${p.kind}-${p.feature.properties?.id}`} onClick={()=>{focus(p);setSearchOpen(false);}}><span><strong>{p.name}</strong><small>{p.country}</small></span></button>):<p>Aucun résultat.</p>}</div>}</div>}
       <MapChooser mode={mode} change={changeMode} economicMetric={economicMetric} setEconomicMetric={setEconomicMetric} diplomaticMetric={diplomaticMetric} setDiplomaticMetric={setDiplomaticMetric} level={level} setLevel={setLevel} regionsVisible={regionsVisible} setRegionsVisible={setRegionsVisible} citiesVisible={citiesVisible} setCitiesVisible={setCitiesVisible} detailStatus={detailStatus} blocs={blocs.blocs}/>
+      {mode==='military'&&game?.has_game&&!showMenu&&<ArmyBar game={game} loose={looseDivisions} selectedArmy={selectedArmy} busy={busy} order={armyOrder} select={selectArmy} countryName={countryLabel}/>}
       {tacticalNotice&&mode==='military'&&<div className="tactical-toast" role="status"><span>{tacticalNotice}</span><button type="button" aria-label="Fermer le message" onClick={()=>setTacticalNotice('')}><X size={16}/></button></div>}
-      <div className="map-caption"><span className="live-dot"/><span>CARTE {mapTitles[mode].toUpperCase()}</span><small>{mode === 'detail' ? detailStatus || 'Fond en ligne optionnel' : 'Données locales · vue plane'}</small></div>
       <div className="map-controls"><button aria-label="Zoom avant" onClick={() => map.current?.zoom(1)}><Plus size={20}/></button><button aria-label="Zoom arrière" onClick={() => map.current?.zoom(-1)}><Minus size={20}/></button><div/><button aria-label="Vue mondiale" onClick={() => map.current?.world()}><Globe2 size={20}/></button><button aria-label="Plein écran" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen(); }}><Maximize size={18}/></button></div>
       {mode === 'population' && <div className="map-legend"><strong>Population nationale</strong><span>Estimations Natural Earth · années de la source</span><div className="population-gradient"/><small>Faible <b>Élevée</b></small></div>}
       {mode === 'regions' && <div className="map-legend"><strong>Régions & provinces</strong><span>Une couleur par division · zoomez pour les noms</span><small>Les couleurs distinguent les territoires.</small></div>}
