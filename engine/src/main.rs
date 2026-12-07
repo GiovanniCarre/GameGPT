@@ -212,7 +212,7 @@ async fn country_report(State(state): State<AppState>, Path(code): Path<String>)
             "gdp":gdp,
             "debt":debt,
             "debt_ratio":debt/gdp*100.0,
-            "growth":relation.map(|c|c.growth).unwrap_or(economy.growth),
+            "growth":relation.and_then(|c|r.game.nation.as_ref().map(|n|n.foreign_growth(c))).unwrap_or(economy.growth),
             "inflation":relation.map(|c|c.inflation).unwrap_or(economy.inflation),
             "unemployment":relation.map(|c|c.unemployment).unwrap_or(economy.unemployment),
             "population":population,

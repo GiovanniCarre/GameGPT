@@ -35,7 +35,7 @@ impl World {
                 }).collect();candidates.sort_by(|a,b|b.0.total_cmp(&a.0));
                 if let Some((_,b,km))=candidates.first().copied(){
                     let other=n.relations[b].clone();
-                    let pi=self.pairs.iter().position(|p|(p.a==actor.code&&p.b==other.code)||(p.b==actor.code&&p.a==other.code)).or_else(||{if self.pairs.len()>=256{return None;}self.pairs.push(Pair{a:actor.code.clone(),b:other.code.clone(),trust:(seed(&format!("{}:{}",actor.code,other.code))%81) as f64-40.,trade:false,alliance:false,sanctions:false});Some(self.pairs.len()-1)});
+                    let pi=self.pairs.iter().position(|p|(p.a==actor.code&&p.b==other.code)||(p.b==actor.code&&p.a==other.code)).or_else(||{if self.pairs.len()>=45000{return None;}self.pairs.push(Pair{a:actor.code.clone(),b:other.code.clone(),trust:(seed(&format!("{}:{}",actor.code,other.code))%81) as f64-40.,trade:false,alliance:false,sanctions:false});Some(self.pairs.len()-1)});
                     if let Some(pi)=pi{
                         let pair=self.pairs[pi].clone();let common_union=n.europe.members.iter().any(|m|m.code==actor.code)&&n.europe.members.iter().any(|m|m.code==other.code);
                         let defenders=self.pairs.iter().filter(|p|p.alliance&&!p.sanctions&&(p.a==other.code||p.b==other.code)).map(|p|if p.a==other.code{&p.b}else{&p.a}).take(3).map(|ally|power.get(ally).copied().unwrap_or(0.)*0.35).sum::<f64>();
@@ -43,7 +43,7 @@ impl World {
                         let grievance=n.controls.iter().any(|v|v.original==actor.code&&v.owner==other.code);
                         let truce=n.operations.campaigns.iter().any(|c|((c.a==actor.code&&c.b==other.code)||(c.b==actor.code&&c.a==other.code))&&c.ended_hour.is_some_and(|h|hour.saturating_sub(h)<4320));
                         let busy=n.operations.campaigns.iter().any(|c|c.active&&(c.a==other.code||c.b==other.code));
-                        let offensive=g.strategy=="military"&&(pair.trust< -35.||grievance)&&strength>=1000.&&ratio>1.2&&km<2200.&&!pair.alliance&&!common_union&&!truce&&!busy&&!n.operations.bankrupt(&actor.code)&&actor.debt/actor.gdp<1.3&&!n.operations.vassals.iter().any(|(v,_)|v==&actor.code)&&n.operations.campaigns.iter().filter(|c|c.active).count()<8&&seed(&format!("opportunity:{}:{week}",actor.code))%100<25;
+                        let offensive=g.strategy=="military"&&(pair.trust< -35.||grievance)&&strength>=1000.&&ratio>1.05&&km<2200.&&!pair.alliance&&!common_union&&!truce&&!busy&&!n.operations.bankrupt(&actor.code)&&actor.debt/actor.gdp<1.3&&!n.operations.vassals.iter().any(|(v,_)|v==&actor.code)&&n.operations.campaigns.iter().filter(|c|c.active&&c.a!=e.profile.code&&c.b!=e.profile.code).count()<8&&seed(&format!("opportunity:{}:{week}",actor.code))%100<35;
                         if offensive{
                             let target=n.operations.bases.iter().filter(|v|v.country==other.code&&v.health>0.&&n.controls.iter().find(|c|c.region_id==v.region_id).is_none_or(|c|c.owner==other.code)).min_by(|a,b|origin.map(|p|distance(p,a.position).total_cmp(&distance(p,b.position))).unwrap_or(std::cmp::Ordering::Equal)).cloned();
                             if let Some(base)=target{

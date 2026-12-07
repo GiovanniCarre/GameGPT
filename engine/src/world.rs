@@ -17,7 +17,7 @@ impl Default for World {fn default()->Self{Self{initialized:false,start_hour:0,l
 pub(crate) fn seed(s:&str)->u64{s.bytes().fold(2166136261u64,|h,b|(h^u64::from(b)).wrapping_mul(16777619))}
 impl World {
     pub(crate) fn record(&mut self,hour:u64,actor:&str,target:Option<&str>,kind:&str,text:String){let id=self.next_id;self.next_id+=1;self.decisions.push(WorldDecision{id,hour,actor:actor.into(),target:target.map(str::to_owned),kind:kind.into(),text});if self.decisions.len()>120{self.decisions.remove(0);}}
-    pub fn valid(&self)->bool{self.governments.len()<=300&&self.pairs.len()<=256&&self.wars.len()<=64&&self.decisions.len()<=120&&self.next_id>0&&self.governments.iter().all(|g|g.readiness.is_finite()&&(0.1..=3.).contains(&g.readiness))&&self.pairs.iter().all(|p|p.trust.is_finite()&&(-100.0..=100.0).contains(&p.trust))&&self.wars.iter().all(|w|w.id<self.next_id&&w.progress.is_finite()&&w.losses.is_finite()&&w.losses>=0.)}
+    pub fn valid(&self)->bool{self.governments.len()<=300&&self.pairs.len()<=45000&&self.wars.len()<=64&&self.decisions.len()<=120&&self.next_id>0&&self.governments.iter().all(|g|g.readiness.is_finite()&&(0.1..=3.).contains(&g.readiness))&&self.pairs.iter().all(|p|p.trust.is_finite()&&(-100.0..=100.0).contains(&p.trust))&&self.wars.iter().all(|w|w.id<self.next_id&&w.progress.is_finite()&&w.losses.is_finite()&&w.losses>=0.)}
 }
 impl Nation {
     pub(crate) fn initialize_world_scenario(&mut self,e:&crate::economy::Economy,hour:u64)->bool{
@@ -25,7 +25,7 @@ impl Nation {
         if let Some(g)=self.world.governments.iter_mut().find(|g|g.code=="RUS"){g.strategy="military".into();}
         // Historical conflict present at the start; the game front is simplified.
         // Existing campaigns and games already advanced in time are never reset.
-        if hour>0||self.world.wars.len()>=64||self.world.pairs.len()>=256||self.operations.campaigns.iter().any(|c|(c.a=="RUS"&&c.b=="UKR")||(c.a=="UKR"&&c.b=="RUS")){return true;}
+        if hour>0||self.world.wars.len()>=64||self.world.pairs.len()>=45000||self.operations.campaigns.iter().any(|c|(c.a=="RUS"&&c.b=="UKR")||(c.a=="UKR"&&c.b=="RUS")){return true;}
         if !self.operations.groups.iter().any(|g|g.country=="RUS")||!self.operations.groups.iter().any(|g|g.country=="UKR"){return true;}
         let target=self.operations.cities.iter().filter(|c|c.country=="UKR"&&c.region_id>0).max_by(|a,b|a.position[0].total_cmp(&b.position[0])).map(|c|(c.region_id,c.name.clone(),c.position));
         let Some((region,name,position))=target else{return true;};

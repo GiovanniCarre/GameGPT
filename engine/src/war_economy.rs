@@ -9,6 +9,8 @@ pub struct Depot{pub country:String,pub ammunition:f64,pub fuel:f64}
 pub struct ArmsSale{pub id:u64,pub target:String,pub resource:String,pub quantity:f64,pub unit_price:f64,pub answer_hour:u64,pub status:String,pub reason:String}
 #[derive(Clone,Serialize,Deserialize)]
 pub struct TerritorialImpact{pub country:String,pub occupation:f64,pub damage:f64,pub unavailable_population:f64,pub unavailable_output:f64}
+#[derive(Clone,Serialize,Deserialize)]
+pub struct RegionalImpact{pub region_id:u32,pub country:String,pub name:String,pub devastation:f64,pub occupation:f64,pub population_estimate:f64,pub displaced_estimate:f64,pub production_loss:f64}
 #[derive(Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
 pub enum IndustryDecision{Build{region_id:u32,resource:String,capacity:f64},Toggle{id:u64,enabled:bool},Sell{target:String,resource:String,quantity:f64,unit_price:f64}}
@@ -61,6 +63,18 @@ impl Operations{
             let damage=city.map(|v|v.2/v.0).unwrap_or(0.);
             let v=countries.entry(legal.clone()).or_default();v.0+=region.weight;v.1+=region.weight*occupied;v.2+=region.weight*damage;
         }
+        self.regional_impacts=self.region_weights.iter().map(|region|{
+            let control=n.controls.iter().find(|c|c.region_id==region.region_id);
+            let legal=control.map(|c|if c.occupied{&c.original}else{&c.owner}).unwrap_or(&region.country);
+            let total=countries.get(legal).map(|v|v.0).unwrap_or(1.).max(1.);
+            let share=region.weight/total;
+            let (pop,gdp)=if *legal==e.profile.code{(n.demography.population,e.gdp())}else{n.relations.iter().find(|r|r.code==*legal).map(|r|(r.population,r.gdp)).unwrap_or((0.,0.))};
+            let city=urban.get(&region.region_id);
+            let occupation=city.map(|v|v.1/v.0).unwrap_or(if control.is_some_and(|c|c.occupied&&c.owner!=*legal){1.}else{0.});
+            let devastation=city.map(|v|v.2/v.0).unwrap_or(0.).clamp(0.,1.);
+            let displaced=pop*share*devastation*0.4;
+            RegionalImpact{region_id:region.region_id,country:legal.clone(),name:region.name.clone(),devastation,occupation,population_estimate:(pop*share-displaced).max(0.),displaced_estimate:displaced,production_loss:gdp*share*(occupation+(1.-occupation)*devastation*0.8)}
+        }).collect();
         self.territorial_impacts=countries.into_iter().map(|(country,(weight,occupied,damage))|{let occupation=(occupied/weight.max(1.)).clamp(0.,1.);let damage=(damage/weight.max(1.)).clamp(0.,1.);let (pop,gdp)=if country==e.profile.code{(n.demography.population,e.gdp())}else{n.relations.iter().find(|r|r.code==country).map(|r|(r.population,r.gdp)).unwrap_or((0.,0.))};TerritorialImpact{country,occupation,damage,unavailable_population:pop*occupation,unavailable_output:gdp*(occupation+(1.-occupation)*damage*0.8)}}).collect();
     }
     pub(crate) fn tick_industry(&mut self,n:&mut Nation,e:&mut Economy,hour:u64){

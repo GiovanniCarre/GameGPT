@@ -152,6 +152,11 @@ pub enum Action {
 fn hash(s:&str)->u64 { s.bytes().fold(0u64,|a,b|a.wrapping_mul(31).wrapping_add(u64::from(b))) }
 fn status_label(value:&str)->&str {match value {"accepted"=>"accepté","refused"=>"refusé","postponed"=>"reporté","repaid"=>"remboursée","refinanced"=>"refinancée",_=>value}}
 impl Nation {
+    pub(crate) fn foreign_growth(&self,r:&Relation)->f64{
+        let conflict=self.wars.iter().any(|w|w.target==r.code&&w.active)||self.operations.campaigns.iter().any(|c|c.active&&(c.a==r.code||c.b==r.code));
+        let disruption=self.operations.territorial_impacts.iter().find(|v|v.country==r.code).map(|v|v.occupation+(1.-v.occupation)*v.damage*0.8).unwrap_or(0.);
+        (r.growth+if r.trade_agreement{0.15}else{0.}-if r.sanctions{0.4}else{0.}-if conflict{3.}else{0.}-disruption*8.).clamp(-20.,40.)
+    }
     // Approximate a conflict's scale from the opponent's economy relative to ours.
     pub(crate) fn opponent_war_weight(&self,e:&Economy,target:&str)->f64{
         let Some(r)=self.relations.iter().find(|r|r.code==target)else{return 0.1;};
@@ -532,10 +537,12 @@ impl Nation {
         let stability_target=(self.popularity*0.45+self.development.stability_bonus()+(if self.coalition_seats()>=self.majority(){50.}else{20.})+peaceful+emergency_support-war_pressure*5.-self.society.strikes.iter().filter(|s|s.status=="active").count() as f64*3.).clamp(0.,100.);
         self.stability+=(stability_target-self.stability)*(1.-(-1_f64/(24.*60.)).exp());
         if hour%24==0 {
+            let foreign_growth:std::collections::HashMap<String,f64>=self.relations.iter().map(|r|(r.code.clone(),self.foreign_growth(r))).collect();
             for r in &mut self.relations {
-                let conflict=self.wars.iter().any(|w|w.target==r.code&&w.active)||self.operations.campaigns.iter().any(|c|c.active&&(c.a==r.code||c.b==r.code));
-                let growth=(r.growth+if r.trade_agreement{0.15}else{0.}-if r.sanctions{0.4}else{0.}-if conflict{3.}else{0.}).clamp(-20.,40.);
-                r.gdp*=(1.+growth/100.).powf(24./hours_year)*(1.+r.inflation.clamp(-3.,100.)/100.).powf(24./hours_year);
+                let growth=*foreign_growth.get(&r.code).unwrap_or(&r.growth);
+                // Foreign GDP is expressed in reference dollars: local inflation must not
+                // increase its value without a corresponding exchange-rate adjustment.
+                r.gdp*=(1.+growth/100.).powf(24./hours_year);
                 r.debt=(r.debt+r.gdp*(r.spending_ratio-r.revenue_ratio)/100.*24./hours_year).max(0.);
                 r.population*=(1.002_f64).powf(24./hours_year);
                 if r.trade_agreement {r.trust=(r.trust+0.02).min(100.);}if r.sanctions{r.trust=(r.trust-0.05).max(-100.);}

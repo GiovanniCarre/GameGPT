@@ -50,6 +50,11 @@ impl Operations {
             let worst_score=self.campaigns.iter().filter(|c|c.active&&(c.a==code||c.b==code)).map(|c|if c.a==code{c.score}else{-c.score}).fold(0_f64,f64::min);
             let emergency=war&&(occupation>=0.25||worst_score<=-50.);
             let threatened=war&&(occupation>=0.05||worst_score<=-20.);
+            // Defenders mobilize against the actual forces attacking them, not only
+            // against a peacetime army target derived from their own population.
+            let attackers:std::collections::HashSet<&str>=self.campaigns.iter().filter(|c|c.active&&c.b==code).map(|c|c.a.as_str()).collect();
+            let attacking_personnel=self.groups.iter().filter(|g|attackers.contains(g.country.as_str())&&g.status!="destroyed"&&g.ready_hour<=hour).map(|g|g.personnel).sum::<f64>();
+            let defending=!attackers.is_empty();
             let strategy=n.world.governments.iter().find(|g|g.code==code).map(|g|g.strategy.as_str()).unwrap_or("fiscal");
             // After restructuring, access to military funding recovers gradually
             // over the same two years as the sovereign risk premium.
@@ -78,10 +83,11 @@ impl Operations {
                     let missing=(equipment(&g.branch,g.personnel)-g.equipment).max(0.);let price=match g.branch.as_str(){"infantry"=>0.001,"armor"=>2.5,"air"=>45.,"navy"=>150.,_=>3.};let amount=missing.min((budget*0.5/price).floor()).max(0.);g.equipment+=amount;budget-=amount*price;
                 }
                 if let Some(b)=self.bases.iter_mut().find(|b|b.id==base.id){let repair=(100.-b.health).min(budget/5.).min(10.);b.health+=repair;budget-=repair*5.;}
-                let interval=if war{720}else if threatened{336}else{720};
+                let interval=if defending{168}else{720};
                 let recruit_due=self.ai_countries[index].last_recruit.is_none_or(|h|hour.saturating_sub(h)>=interval);
                 let trained=self.groups.iter().filter(|g|g.country==code&&g.status!="destroyed").map(|g|g.personnel).sum::<f64>();
-                let ideal=crate::operations::starting_personnel(&code,r.population)*if emergency{2.5}else if threatened{2.0}else if war{4./3.}else{1.};
+                let base_ideal=crate::operations::starting_personnel(&code,r.population)*if emergency{2.5}else if threatened{2.0}else if war{4./3.}else{1.};
+                let ideal=if defending{base_ideal.max(attacking_personnel)}else{base_ideal};
                 let available_population=r.population*(1.-occupation);
                 let room=(available_population*0.03-trained).min(self.army_ceiling(&code,hour)-trained).max(0.);
                 let country_count=self.groups.iter().filter(|g|g.country==code&&g.status!="destroyed").count();
@@ -89,7 +95,7 @@ impl Operations {
                 if !surrendered&&recruit_due&&trained<ideal*0.85&&budget>5.&&slots>0{
                     let branch=if emergency||self.groups.iter().filter(|g|g.country==code&&g.status!="destroyed"&&g.branch=="infantry").map(|g|g.personnel).sum::<f64>()<ideal*0.5{"infantry"}else{"armor"};
                     let price=if branch=="infantry"{0.025}else{0.06};
-                    let wave_limit=if war{available_population*0.0005}else if threatened{available_population*0.002}else{available_population*0.0005};
+                    let wave_limit=if defending{available_population*0.002}else{available_population*0.0005};
                     let max_group=((trained+room)*0.10).max(100.);
                     let people=((ideal-trained).min(room).min(budget/price).min(wave_limit).min(max_group*slots as f64)/100.).floor()*100.;
                     let group_limit=((trained+people)*0.10).max(100.);let parts=(people/group_limit).ceil() as usize;
