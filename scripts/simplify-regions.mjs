@@ -10,13 +10,15 @@
 import { copyFile, mkdir, readFile, writeFile, access } from 'node:fs/promises';
 import mapshaper from 'mapshaper';
 
-const ALIAS_VERSION = 1;
-const PER_PROVINCE_CITIES = 4;
-// La ville principale d’une province est toujours gardée ; les suivantes seulement
-// si elles sont assez peuplées, pour ne pas couvrir la carte de bourgades.
-const SECONDARY_CITY_MIN_POPULATION = 100_000;
+// Carte GameGPT v2 : découpage propre au jeu. Les sauvegardes de l’ancienne carte sont refusées
+// par le moteur, aucun alias n’est donc produit.
+const MAP_VERSION = 2;
+// Une seule ville par province (sa capitale), plus les capitales nationales et les mégapoles.
+const PER_PROVINCE_CITIES = 1;
+const MEGACITY_POPULATION = 2_000_000;
+const MAX_MEGACITIES_PER_PROVINCE = 2;
 // Superficie d’un pays nécessaire pour chaque province (km²).
-const COUNTRY_AREA_PER_PROVINCE = 10_000;
+const COUNTRY_AREA_PER_PROVINCE = 20_000;
 // Aucune province plus petite (villes-États, enclaves, petites îles), sauf pays entier plus petit.
 const MIN_PROVINCE_AREA = 3_000;
 // Les régions françaises sont déjà les 18 régions officielles fusionnées par prepare-data.
@@ -103,8 +105,8 @@ for (const [key, count] of shared) {
 
 // ---- Nombre de provinces visé ---------------------------------------------
 function target(code, area, count) {
-  const tiers = [[1_000, 1], [10_000, 2], [40_000, 4], [120_000, 6], [200_000, 8], [600_000, 12], [2_000_000, 15]];
-  let value = tiers.find(([limit]) => area < limit)?.[1] ?? 18;
+  const tiers = [[1_000, 1], [10_000, 1], [40_000, 2], [120_000, 3], [200_000, 5], [600_000, 7], [2_000_000, 9]];
+  let value = tiers.find(([limit]) => area < limit)?.[1] ?? 11;
   if ((population.get(code) || 0) > 100_000_000) value += 2;
   // Un petit pays n’a que quelques provinces : 2 pour la Slovénie, 3 pour la Belgique.
   value = Math.min(value, Math.max(1, Math.floor(area / COUNTRY_AREA_PER_PROVINCE)));
@@ -223,8 +225,9 @@ for (const list of ranked.values()) {
   const seen = new Set();
   for (const city of list) {
     const capital = city.properties.FEATURECLA === 'Admin-0 capital';
-    const bigEnough = seen.size === 0 || city.properties.POP_MAX >= SECONDARY_CITY_MIN_POPULATION;
-    if (seen.size < PER_PROVINCE_CITIES && bigEnough && !seen.has(city.properties.NAME)) {
+    const main = seen.size < PER_PROVINCE_CITIES;
+    const megacity = city.properties.POP_MAX >= MEGACITY_POPULATION && seen.size < PER_PROVINCE_CITIES + MAX_MEGACITIES_PER_PROVINCE;
+    if ((main || megacity) && !seen.has(city.properties.NAME)) {
       seen.add(city.properties.NAME);
       city.properties.REGION_RANK = seen.size;
       kept.push(city);
@@ -239,18 +242,18 @@ const cityFeatures = [...kept, ...extra].map((city, id) => {
 });
 
 // ---- Écriture ----------------------------------------------------------------
-const aliases = Object.fromEntries([...assignment].filter(([from, to]) => from !== to).sort((a, b) => a[0] - b[0]));
+const aliases = {};
 const regionsOutput = `{"type":"FeatureCollection", "features": [\n${features.map(f => JSON.stringify(f)).join(',\n')}\n]}`;
 const citiesOutput = JSON.stringify({ type: 'FeatureCollection', features: cityFeatures });
 await writeFile('public/data/regions.geojson', regionsOutput);
 await writeFile('public/data/cities.geojson', citiesOutput);
-await writeFile('public/data/region-aliases.json', JSON.stringify({ version: ALIAS_VERSION, source_regions: units.length, provinces: features.length, aliases }));
+await writeFile('public/data/region-aliases.json', JSON.stringify({ version: MAP_VERSION, source_regions: units.length, provinces: features.length, aliases }));
 manifest.datasets.regions = { ...manifest.datasets.regions, count: features.length, bytes: Buffer.byteLength(regionsOutput),
-  simplified: { sourceCount: units.length, aliases: 'region-aliases.json', aliasVersion: ALIAS_VERSION, preparedAt: new Date().toISOString() } };
+  simplified: { sourceCount: units.length, mapVersion: MAP_VERSION, preparedAt: new Date().toISOString() } };
 const counts = [...ranked.keys()].map(id => cityFeatures.filter(c => c.properties.REGION_ID === id && c.properties.REGION_RANK > 0).length);
 const { regionsWithFive, ...previousCities } = manifest.datasets.cities;
 manifest.datasets.cities = { ...previousCities, count: cityFeatures.length, bytes: Buffer.byteLength(citiesOutput), perRegionLimit: PER_PROVINCE_CITIES,
-  secondaryMinPopulation: SECONDARY_CITY_MIN_POPULATION, regionsAtLimit: counts.filter(n => n === PER_PROVINCE_CITIES).length,
+  megacityPopulation: MEGACITY_POPULATION, regionsAtLimit: counts.filter(n => n === PER_PROVINCE_CITIES).length,
   regionsWithFewer: counts.filter(n => n > 0 && n < PER_PROVINCE_CITIES).length, regionsWithoutCities: features.length - counts.filter(n => n > 0).length };
 await writeFile('public/data/manifest.json', JSON.stringify(manifest, null, 2));
 const largest = [...countriesUnits.keys()].map(code => [code, features.filter(f => f.properties.adm0_a3 === code).length]).sort((a, b) => b[1] - a[1]).slice(0, 8);

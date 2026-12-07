@@ -10,26 +10,25 @@
       "upstream": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_admin_0_countries.geojson"
     },
     "regions": {
-      "count": 1429,
-      "bytes": 3250236,
+      "count": 955,
+      "bytes": 2799117,
       "upstream": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_admin_1_states_provinces.geojson",
       "simplified": {
         "sourceCount": 4513,
-        "aliases": "region-aliases.json",
-        "aliasVersion": 1,
-        "preparedAt": "2026-12-06T08:33:56.141Z"
+        "mapVersion": 2,
+        "preparedAt": "2026-12-07T17:02:52.986Z"
       }
     },
     "cities": {
-      "count": 2998,
-      "bytes": 1146013,
+      "count": 1029,
+      "bytes": 391607,
       "upstream": "https://download.geonames.org/export/dump/cities500.zip",
       "source": "GeoNames cities500",
       "license": "CC BY 4.0",
       "importedAt": "2026-10-09T20:09:41.342Z",
-      "perRegionLimit": 4,
-      "regionsWithFewer": 1024,
-      "regionsWithoutCities": 25,
+      "perRegionLimit": 1,
+      "regionsWithFewer": 0,
+      "regionsWithoutCities": 20,
       "candidateCities": 259506,
       "geographicallyMatched": 240865,
       "frenchSource": {
@@ -39,7 +38,8 @@
         "regions": 18
       },
       "secondaryMinPopulation": 100000,
-      "regionsAtLimit": 380
+      "regionsAtLimit": 912,
+      "megacityPopulation": 2000000
     }
   }
 }

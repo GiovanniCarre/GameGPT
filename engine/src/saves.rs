@@ -1,6 +1,6 @@
 // Emplacements de sauvegarde : une partie par fichier, plus un petit fichier de description
 // (nom, pays, date) lu pour lister les parties sans charger chaque sauvegarde complète.
-use crate::clock::{Country, Game};
+use crate::clock::{Country, Game, MAP_VERSION};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -64,7 +64,7 @@ fn replace_file(path: &Path, write: impl FnOnce(&mut std::io::BufWriter<fs::File
     Ok(())
 }
 pub fn meta_value(game: &Game, name: &str, saved_at: &str) -> Value {
-    json!({"name":name,"country":game.country,"date":game.date(),"elapsed_hours":game.elapsed_hours,"saved_at":saved_at})
+    json!({"name":name,"country":game.country,"date":game.date(),"elapsed_hours":game.elapsed_hours,"saved_at":saved_at,"map_version":game.map_version})
 }
 pub fn write_save(path: &Path, game: &Game, name: &str) -> Result<(), Failure> {
     replace_file(path, |w| {
@@ -99,6 +99,7 @@ fn describe(path: &Path, id: &str) -> Option<Value> {
         let mut game = Game::default();
         game.elapsed_hours = v["elapsed_hours"].as_u64().unwrap_or(0);
         game.country = serde_json::from_value::<Option<Country>>(v["country"].clone()).ok().flatten();
+        game.map_version = v["map_version"].as_u64().unwrap_or(0) as u32;
         let name = game.country.as_ref().map(|c| c.name.clone()).unwrap_or_else(|| "Sauvegarde".into());
         Some(meta_value(&game, &name, ""))
     })?;
@@ -106,6 +107,8 @@ fn describe(path: &Path, id: &str) -> Option<Value> {
         return None;
     }
     meta["id"] = json!(id);
+    // Les parties de l’ancienne carte restent listées mais ne peuvent plus être chargées.
+    meta["compatible"] = json!(meta["map_version"].as_u64() == Some(MAP_VERSION as u64));
     if meta["saved_at"].as_str().is_none_or(str::is_empty) {
         meta["saved_at"] = json!(modified(path));
     }
