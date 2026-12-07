@@ -38,24 +38,24 @@
 .nation-sheet-actions button{display:flex;align-items:center;gap:8px;padding:10px 14px;border-radius:7px;background:var(--color-primary);color:var(--color-surface-muted);font-size:12px}
 .nation-sheet-actions button:hover{background:var(--color-primary-dark)}
 @media(max-width:850px){.nation-sheet-grid{grid-template-columns:1fr}.nation-sheet-head{flex-direction:column;align-items:flex-start}}
-/* Drapeau national fixé dans le coin haut gauche, cadre doré et plaque au nom du pays. */
-.nation-corner{position:absolute;left:12px;top:12px;z-index:31;width:156px;padding:0;background:none;display:flex;flex-direction:column;align-items:stretch;text-align:center;filter:drop-shadow(0 8px 18px color-mix(in srgb, var(--color-primary-dark) 55%, transparent));transition:transform .18s}
-.nation-corner:hover{transform:translateY(-2px) scale(1.02)}
-.nation-corner-flag{position:relative;display:block;padding:3px;background:linear-gradient(145deg,var(--color-accent-light),var(--color-accent-dark));border-radius:8px 8px 0 0}
-.nation-corner-flag .flag-image{width:150px;height:100px;border-radius:5px 5px 0 0;box-shadow:inset 0 0 0 1px rgba(0,0,0,.25)}
-.nation-corner-flag::after{content:'';position:absolute;inset:3px;border-radius:5px 5px 0 0;background:linear-gradient(160deg,rgba(255,255,255,.28),transparent 38%,transparent 70%,rgba(0,0,0,.25));pointer-events:none}
-.nation-corner-flag i{position:absolute;left:3px;right:3px;bottom:3px;padding:4px 0;font:700 9px 'DM Sans',sans-serif;letter-spacing:1.5px;text-transform:uppercase;font-style:normal;color:#fff;background:rgba(10,20,28,.62);opacity:0;transition:opacity .18s;z-index:1}
+/* Petit drapeau national collé dans le coin haut gauche, liseré doré et plaque au nom du pays. */
+.nation-corner{position:absolute;left:0;top:0;z-index:31;width:84px;padding:0;background:none;border:0;display:flex;flex-direction:column;align-items:stretch;text-align:center;filter:drop-shadow(0 4px 10px color-mix(in srgb, var(--color-primary-dark) 55%, transparent));transition:filter .18s}
+.nation-corner:hover{filter:drop-shadow(0 4px 14px color-mix(in srgb, var(--color-accent) 45%, transparent))}
+.nation-corner-flag{position:relative;display:block;padding:0 2px 0 0;background:var(--color-accent-dark)}
+.nation-corner-flag .flag-image{display:block;width:82px;height:55px;border-radius:0;box-shadow:inset 0 0 0 1px rgba(0,0,0,.2)}
+.nation-corner-flag::after{content:'';position:absolute;inset:0 2px 0 0;background:linear-gradient(160deg,rgba(255,255,255,.22),transparent 40%,transparent 72%,rgba(0,0,0,.22));pointer-events:none}
+.nation-corner-flag i{position:absolute;left:0;right:2px;bottom:0;padding:3px 0;font:700 7px 'DM Sans',sans-serif;letter-spacing:1px;text-transform:uppercase;font-style:normal;color:#fff;background:rgba(10,20,28,.62);opacity:0;transition:opacity .18s;z-index:1}
 .nation-corner:hover .nation-corner-flag i,.nation-corner:focus-visible .nation-corner-flag i{opacity:1}
-.nation-corner-plate{display:block;padding:7px 8px 6px;background:color-mix(in srgb, var(--color-primary-dark) 96%, transparent);border:3px solid var(--color-accent-dark);border-top:0}
-.nation-corner-plate strong{display:block;font:800 14px 'Manrope',sans-serif;letter-spacing:.8px;text-transform:uppercase;color:var(--color-accent-light);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.nation-corner-plate small{display:block;margin-top:2px;font-size:9.5px;letter-spacing:.6px;color:var(--color-border)}
-.nation-corner-gauges{display:grid;gap:2px;padding:4px 6px 5px;background:color-mix(in srgb, var(--color-primary-dark) 96%, transparent);border:3px solid var(--color-accent-dark);border-top:0;border-radius:0 0 8px 8px}
-.nation-corner-gauges>span{display:block;height:4px;border-radius:2px;background:rgba(255,255,255,.12);overflow:hidden}
+.nation-corner-plate{display:block;padding:3px 5px 2px;background:color-mix(in srgb, var(--color-primary-dark) 96%, transparent);border-right:2px solid var(--color-accent-dark)}
+.nation-corner-plate strong{display:block;font:800 9.5px 'Manrope',sans-serif;letter-spacing:.6px;text-transform:uppercase;color:var(--color-accent-light);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nation-corner-plate small{display:none}
+.nation-corner-gauges{display:grid;gap:2px;padding:2px 5px 4px;background:color-mix(in srgb, var(--color-primary-dark) 96%, transparent);border:2px solid var(--color-accent-dark);border-top:0;border-left:0;border-radius:0 0 7px 0}
+.nation-corner-gauges>span{display:block;height:3px;border-radius:2px;background:rgba(255,255,255,.12);overflow:hidden}
 .nation-corner-gauges b{display:block;height:100%;background:#d9b45e}
 .nation-corner-gauges b.stability{background:#7fb0c8}
 /* Le reste de l’interface se décale pour laisser le coin au drapeau. */
-.immersive-game .game-topbar.with-emblem{left:180px}
-.immersive-game .messages-trigger{left:180px}
-.immersive-game .notification-stack,.immersive-game .advisor-dialog{top:192px}
+.immersive-game .game-topbar.with-emblem{left:96px}
+.immersive-game .messages-trigger{left:12px}
+.immersive-game .notification-stack,.immersive-game .advisor-dialog{top:104px}
 .app.picking .nation-corner{opacity:0;pointer-events:none}
-@media(max-width:760px){.nation-corner{width:92px;left:8px;top:8px}.nation-corner-flag .flag-image{width:86px;height:57px}.nation-corner-plate small,.nation-corner-gauges{display:none}.nation-corner-plate{border-radius:0 0 8px 8px;padding:4px}.nation-corner-plate strong{font-size:10px}.immersive-game .game-topbar.with-emblem{left:108px}.immersive-game .messages-trigger{left:108px}.immersive-game .notification-stack,.immersive-game .advisor-dialog{top:120px}}
+@media(max-width:760px){.nation-corner{width:64px}.nation-corner-flag .flag-image{width:62px;height:41px}.nation-corner-gauges{display:none}.nation-corner-plate{border-radius:0 0 6px 0;border-bottom:2px solid var(--color-accent-dark)}.nation-corner-plate strong{font-size:8px}.immersive-game .game-topbar.with-emblem{left:72px}.immersive-game .notification-stack,.immersive-game .advisor-dialog{top:90px}}

@@ -20,12 +20,12 @@ export function FlagImage({code,width=64,className=''}:{code:string;width?:numbe
 const nationName=(game:GameSnapshot)=>game.nation?.counterpowers?.country_name||game.country?.name||'';
 const regimeOf=(game:GameSnapshot)=>regimeLabels[game.nation?.counterpowers?.regime||'republic']||'République';
 
-/** Grand drapeau en haut à gauche : ouvre la fiche de notre pays. */
+/** Petit drapeau collé au coin haut gauche : ouvre la fiche de notre pays. */
 export function NationEmblem({game,open}:{game:GameSnapshot;open:()=>void}){
   if(!game.country)return null;
   const popularity=game.nation?.popularity||0,stability=game.nation?.stability||0;
   return <button className="nation-corner" onClick={open} title="Ouvrir la fiche nationale" aria-label={`Fiche nationale de ${nationName(game)}`}>
-    <span className="nation-corner-flag"><FlagImage code={game.country.code} width={150}/><i>Fiche nationale</i></span>
+    <span className="nation-corner-flag"><FlagImage code={game.country.code} width={82}/><i>Fiche</i></span>
     <span className="nation-corner-plate"><strong>{nationName(game)}</strong><small>{regimeOf(game)}</small></span>
     <span className="nation-corner-gauges">
       <span title={`Popularité ${decimal(popularity,0)} %`}><b style={{width:`${Math.max(0,Math.min(100,popularity))}%`}}/></span>

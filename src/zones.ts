@@ -60,6 +60,16 @@ export function armyFrontLines(atlas:ZoneAtlas,controllers:Map<number,string>,ar
   return {type:'FeatureCollection',features};
 }
 
+/** Pays qui touchent par la terre une zone tenue par `player` : les fronts possibles d’une armée. */
+export function borderCountries(atlas:ZoneAtlas,controllers:Map<number,string>,player:string):string[]{
+  const found=new Set<string>();
+  for(const key of atlas.graph.borders.keys()){
+    const [x,y]=key.split(':').map(Number);const cx=controllers.get(x),cy=controllers.get(y);
+    if(cx===player&&cy&&cy!==player)found.add(cy);else if(cy===player&&cx&&cx!==player)found.add(cx);
+  }
+  return [...found].sort();
+}
+
 /** Pays dont la frontière est désignée par un clic dans la zone `zone` : la zone elle-même si elle est étrangère
  *  et touche une zone du joueur, sinon le pays voisin le plus proche du clic. */
 export function borderCountryAt(atlas:ZoneAtlas,controllers:Map<number,string>,player:string,zone:number,click:Point):string|null{

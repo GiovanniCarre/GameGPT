@@ -17,7 +17,7 @@ const EconomyPanel=lazy(()=>import('./EconomyPanel').then(m=>({default:m.Economy
 const DiplomacyPanel=lazy(()=>import('./DiplomacyPanel').then(m=>({default:m.DiplomacyPanel})));
 const GovernmentPanels=lazy(()=>import('./GovernmentPanels').then(m=>({default:m.GovernmentPanels})));
 const EuropeanUnionPanel=lazy(()=>import('./EuropeanUnionPanel').then(m=>({default:m.EuropeanUnionPanel})));
-import { Globe2, Search, Plus, Minus, Maximize, Compass, X,Landmark,Keyboard } from 'lucide-react';
+import { Globe2, Search, Compass, X,Landmark,Keyboard } from 'lucide-react';
 import { buildIndex, placeName, countryName, searchPlaces, type Kind, type Place } from './geography';
 import { WorldMap, type AtlasData, type MapMode, type WorldMapHandle } from './WorldMap';
 import { useGame, type PlayableCountry } from './useGame';
@@ -263,7 +263,6 @@ export default function App() {
       <MapChooser mode={mode} change={changeMode} economicMetric={economicMetric} setEconomicMetric={setEconomicMetric} diplomaticMetric={diplomaticMetric} setDiplomaticMetric={setDiplomaticMetric} level={level} setLevel={setLevel} regionsVisible={regionsVisible} setRegionsVisible={setRegionsVisible} citiesVisible={citiesVisible} setCitiesVisible={setCitiesVisible} detailStatus={detailStatus} blocs={blocs.blocs}/>
       {mode==='military'&&game?.has_game&&!showMenu&&<ArmyBar game={game} loose={looseDivisions} selectedArmy={selectedArmy} busy={busy} order={armyOrder} select={selectArmy} countryName={countryLabel}/>}
       {tacticalNotice&&mode==='military'&&<div className="tactical-toast" role="status"><span>{tacticalNotice}</span><button type="button" aria-label="Fermer le message" onClick={()=>setTacticalNotice('')}><X size={16}/></button></div>}
-      <div className="map-controls"><button aria-label="Zoom avant" onClick={() => map.current?.zoom(1)}><Plus size={20}/></button><button aria-label="Zoom arrière" onClick={() => map.current?.zoom(-1)}><Minus size={20}/></button><div/><button aria-label="Vue mondiale" onClick={() => map.current?.world()}><Globe2 size={20}/></button><button aria-label="Plein écran" onClick={() => { if (document.fullscreenElement) void document.exitFullscreen(); else void document.documentElement.requestFullscreen(); }}><Maximize size={18}/></button></div>
       {mode === 'population' && <div className="map-legend"><strong>Population nationale</strong><span>Estimations Natural Earth · années de la source</span><div className="population-gradient"/><small>Faible <b>Élevée</b></small></div>}
       {mode === 'regions' && <div className="map-legend"><strong>Régions & provinces</strong><span>Une couleur par division · zoomez pour les noms</span><small>Les couleurs distinguent les territoires.</small></div>}
       {mode==='military'&&<div className="map-legend"><strong>Contrôle militaire</strong><span><b className="legend-dot us">Bleu : nous</b> · <b className="legend-dot enemy">Rouge : ennemis</b></span><span><b className="legend-dot ally">Vert : alliés</b> · <b className="legend-dot neutral">Gris : neutres</b></span><small>Hachures : occupation · survol d’une unité : trajet</small></div>}

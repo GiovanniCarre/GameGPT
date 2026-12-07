@@ -39,6 +39,31 @@ const escapeHtml=(value:string)=>value.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'
 const routeFilter=(hovered:number)=>expression(['all',['==',['get','kind'],'route'],['any',['get','selected'],['==',['get','group'],hovered]]]);
 const destinationFilter=(hovered:number)=>expression(['all',['==',['get','kind'],'destination'],['any',['get','selected'],['==',['get','group'],hovered]]]);
 const expression = (value: unknown): ml.ExpressionSpecification => value as ml.ExpressionSpecification;
+// Explosion dessinée : flamme en étoile (jaune au cœur, rouge au bord) et éclats. Chaque image varie les pointes.
+const EXPLOSION_FRAMES=3;
+function explosionImage(frame:number):ImageData{
+  const size=96,c=size/2,canvas=document.createElement('canvas');canvas.width=canvas.height=size;
+  const ctx=canvas.getContext('2d')!;
+  const star=(spikes:number,outer:number,inner:number,turn:number,jitter:number)=>{
+    ctx.beginPath();
+    for(let i=0;i<spikes*2;i++){
+      const r=(i%2?inner:outer)*(1+jitter*Math.sin(i*2.7+frame*1.9)),a=turn+i*Math.PI/spikes;
+      const x=c+Math.cos(a)*r,y=c+Math.sin(a)*r;if(i)ctx.lineTo(x,y);else ctx.moveTo(x,y);
+    }
+    ctx.closePath();
+  };
+  const turn=frame*.21;
+  // Halo de fumée sombre, puis flamme extérieure, puis cœur brûlant.
+  ctx.fillStyle='rgba(40,14,6,.55)';star(13,46,30,turn+.12,.08);ctx.fill();
+  const flame=ctx.createRadialGradient(c,c,4,c,c,44);flame.addColorStop(0,'#fff6c8');flame.addColorStop(.35,'#ffd04a');flame.addColorStop(.7,'#ff7a1f');flame.addColorStop(1,'#c3210f');
+  ctx.fillStyle=flame;star(12,42,22,turn,.12);ctx.fill();
+  ctx.lineWidth=2;ctx.strokeStyle='#5a0d05';ctx.stroke();
+  ctx.fillStyle='#fff3b0';star(8,19,10,-turn*1.3,.15);ctx.fill();
+  // Éclats projetés.
+  ctx.fillStyle='#ffb347';
+  for(let i=0;i<6;i++){const a=i*1.05+frame*.8,r=40+5*((i+frame)%3);ctx.beginPath();ctx.arc(c+Math.cos(a)*r,c+Math.sin(a)*r,2.2,0,Math.PI*2);ctx.fill();}
+  return ctx.getImageData(0,0,size,size);
+}
 // Small countries remain a single visual territory; their underlying provinces
 // are kept for game state and existing saves.
 function compactCountries(regions: FeatureCollection): string[] {
@@ -183,12 +208,13 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
       m.addLayer({id:'operation-mission-dot',type:'circle',source:'operation-missions',filter:['in',['get','kind'],['literal',['target','result']]],layout:{visibility:'none'},paint:{'circle-color':'#202c34','circle-radius':5,'circle-stroke-color':['get','color'],'circle-stroke-width':2}});
       m.addLayer({id:'operation-mission-icon',type:'symbol',source:'operation-missions',filter:['==',['get','kind'],'flight'],layout:{visibility:'none','icon-image':unitImageId('projectile'),'icon-size':.57,'icon-rotate':['get','bearing'],'icon-rotation-alignment':'map','icon-allow-overlap':true,'icon-ignore-placement':true}});
       m.addLayer({id:'operation-mission-label',type:'symbol',source:'operation-missions',filter:['has','label'],layout:{visibility:'none','symbol-sort-key':['get','priority'],'text-field':['get','label'],'text-font':['Arial'],'text-size':12,'text-radial-offset':1.15,'text-variable-anchor':['right','left','top','bottom'],'text-ignore-placement':true},paint:{'text-color':['get','color'],'text-halo-color':'#172831','text-halo-width':2}});
-      m.addLayer({id:'city-battle-dot',type:'circle',source:'city-battles',layout:{visibility:'none'},paint:{'circle-color':['get','color'],'circle-radius':10,'circle-opacity':.9,'circle-stroke-color':'#102333','circle-stroke-width':1.5}});
+      for(let frame=0;frame<EXPLOSION_FRAMES;frame++)m.addImage(`explosion-${frame}`,explosionImage(frame),{pixelRatio:2});
+      m.addLayer({id:'city-battle-dot',type:'symbol',source:'city-battles',layout:{visibility:'none','icon-image':'explosion-0','icon-size':.62,'icon-allow-overlap':true,'icon-ignore-placement':true}});
       for(let progress=0;progress<=100;progress+=5){const canvas=document.createElement('canvas');canvas.width=52;canvas.height=52;const ctx=canvas.getContext('2d');if(!ctx)continue;ctx.lineWidth=5;ctx.strokeStyle='#553b36';ctx.beginPath();ctx.arc(26,26,21,0,Math.PI*2);ctx.stroke();if(progress>0){ctx.strokeStyle='#ffd080';ctx.lineCap='round';ctx.beginPath();ctx.arc(26,26,21,-Math.PI/2,-Math.PI/2+Math.PI*2*progress/100);ctx.stroke();}m.addImage(`battle-progress-${progress}`,ctx.getImageData(0,0,52,52),{pixelRatio:1});}
-      m.addLayer({id:'city-battle-progress',type:'symbol',source:'city-battles',layout:{visibility:'none','icon-image':['concat','battle-progress-',['to-string',['get','progress_step']]],'icon-size':.62,'icon-allow-overlap':true,'icon-ignore-placement':true,'text-field':'⚔','text-font':['Arial'],'text-size':12,'text-allow-overlap':true,'text-ignore-placement':true},paint:{'text-color':'#ffffff'}});
+      m.addLayer({id:'city-battle-progress',type:'symbol',source:'city-battles',layout:{visibility:'none','icon-image':['concat','battle-progress-',['to-string',['get','progress_step']]],'icon-size':.62,'icon-allow-overlap':true,'icon-ignore-placement':true}});
       m.addLayer({id:'city-battle-label',type:'symbol',source:'city-battles',layout:{visibility:'none','text-field':['get','label'],'text-font':['Arial'],'text-size':11,'text-anchor':'top','text-offset':[0,1.5],'text-allow-overlap':false},paint:{'text-color':'#ffdea9','text-halo-color':'#182c31','text-halo-width':2}});
-      m.addLayer({id:'war-summary-dot',type:'circle',source:'war-summaries',layout:{visibility:'none'},paint:{'circle-color':'#754d36','circle-radius':14,'circle-stroke-color':'#e7bc7b','circle-stroke-width':2,'circle-translate':[0,-58],'circle-translate-anchor':'viewport'}});
-      m.addLayer({id:'war-summary-marker',type:'symbol',source:'war-summaries',layout:{visibility:'none','text-field':['get','label'],'text-font':['Arial'],'text-size':14,'text-anchor':'bottom','text-offset':[0,-3.5],'text-allow-overlap':true},paint:{'text-color':'#ffe2ac','text-halo-color':'#122b34','text-halo-width':3}});
+      m.addLayer({id:'war-summary-dot',type:'symbol',source:'war-summaries',layout:{visibility:'none','icon-image':'explosion-0','icon-size':1,'icon-allow-overlap':true,'icon-ignore-placement':true}});
+      m.addLayer({id:'war-summary-marker',type:'symbol',source:'war-summaries',layout:{visibility:'none','text-field':['get','label'],'text-font':['Arial'],'text-size':13,'text-anchor':'top','text-offset':[0,1.9],'text-allow-overlap':true},paint:{'text-color':'#ffe2ac','text-halo-color':'#2a1208','text-halo-width':2.5}});
       m.addLayer({id:'revolt-dot',type:'circle',source:'revolts',paint:{'circle-color':'#df9244','circle-radius':12,'circle-stroke-color':'#ffe5b7','circle-stroke-width':2}});
       m.addLayer({id:'revolt-label',type:'symbol',source:'revolts',layout:{'text-field':['get','label'],'text-font':['Arial'],'text-size':11,'text-anchor':'bottom','text-offset':[0,-1.5]},paint:{'text-color':'#ffdfb5','text-halo-color':'#162d37','text-halo-width':2}});
       // Rebelles : cible rouge sombre cerclée, visible sur toutes les cartes comme les révoltes.
@@ -302,7 +328,7 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
       const siege=(b:CityBattle)=>{const progress=Math.max(0,Math.min(100,Math.round(b.siege_hours/24*100)));return line('Assaillant',`${country(b.attacker)} · ${troopCount(b.attackers)}`)+line('Défenseur',`${country(b.defender)} · ${troopCount(b.defenders)}`)+line('Prise',b.capture_hours==null?'assaut bloqué':`${progress} %`);};
       const hits=m.queryRenderedFeatures(point,{layers:[...troopLayers,'rebel-dot','rebel-halo','city-battle-dot','city-battle-progress','operation-place-dot','operation-label']});
       const rebelHit=hits.find(f=>f.source==='rebels');
-      if(rebelHit){const r=(o.rebels||[]).find(v=>v.id===Number(rebelHit.properties.id));if(r){const hold=r.cause==='occupation'?line('Province perdue dans',r.unopposed_hours>0?`${Math.max(0,48-r.unopposed_hours)} h sans nos troupes`:'combat en cours'):line('Effet','stabilité et popularité en baisse');return {at:r.position,html:`<header class="enemy"><span>⚔</span><div><strong>${escapeHtml(`Rebelles · ${r.name}`)}</strong><small>${escapeHtml(r.cause==='occupation'?`Insurrection pour ${country(r.homeland)}`:'Révolte armée')}</small></div></header>`+line('Combattants',troopCount(r.fighters))+line('Pertes infligées',troopCount(r.inflicted))+hold};}}
+      if(rebelHit){const r=(o.rebels||[]).find(v=>v.id===Number(rebelHit.properties.id));if(r){const hold=r.cause==='occupation'?(r.assigned?.length?line('Nos renforts',`${r.assigned.length} division(s)`):line('Province perdue dans',`${Math.max(0,48-r.unopposed_hours)} h`)):line('Effet','stabilité et popularité en baisse');return {at:r.position,html:`<header class="enemy"><span>⚔</span><div><strong>${escapeHtml(`Rebelles · ${r.name}`)}</strong><small>${escapeHtml(r.cause==='occupation'?`Insurrection pour ${country(r.homeland)}`:'Révolte armée')}</small></div></header>`+line('Combattants',troopCount(r.fighters))+line('Pertes infligées',troopCount(r.inflicted))+hold};}}
       const groupHit=hits.find(f=>f.properties.kind==='group');
       if(groupHit){
         const g=o.groups.find(v=>v.id===Number(groupHit.properties.id));if(!g)return;
@@ -688,7 +714,7 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
     // La bulle apparaît au premier affrontement réel (combat, assaut, frappe), pas sur l’objectif théorique.
     // Anciennes sauvegardes : à défaut, la première bataille urbaine de la guerre.
     const firstAction=(c:Campaign)=>c.first_action??(o.battles||[]).filter(b=>b.campaign===c.id).sort((a,b)=>a.started_hour-b.started_hour||a.id-b.id)[0]?.position;
-    (m.getSource('war-summaries') as ml.GeoJSONSource).setData({type:'FeatureCollection',features:o.campaigns.filter(c=>c.active&&(c.a===props.playerCode||c.b===props.playerCode)).flatMap(c=>{const position=firstAction(c);return position?[{type:'Feature' as const,geometry:{type:'Point' as const,coordinates:position},properties:{campaign:c.id,label:`⚔ ${name(c.a)} / ${name(c.b)}`}}]:[];})});
+    (m.getSource('war-summaries') as ml.GeoJSONSource).setData({type:'FeatureCollection',features:o.campaigns.filter(c=>c.active&&(c.a===props.playerCode||c.b===props.playerCode)).flatMap(c=>{const position=firstAction(c);return position?[{type:'Feature' as const,geometry:{type:'Point' as const,coordinates:position},properties:{campaign:c.id,label:`${name(c.a)} / ${name(c.b)}`}}]:[];})});
     (m.getSource('city-battles') as ml.GeoJSONSource).setData({type:'FeatureCollection',features:(o.battles||[]).filter(b=>b.status==='active').map(b=>{const progress=Math.max(0,Math.min(100,Math.round(b.siege_hours/24*100)));return {type:'Feature' as const,geometry:{type:'Point' as const,coordinates:b.position},properties:{id:b.id,color:color(b.attacker),progress_step:Math.round(progress/5)*5,label:`Assaut sur ${b.name} · ${b.capture_hours==null?'bloqué':`${progress} %`}`}};})});
     const regionIndex=new Map(props.data.regions.features.map(f=>[Number(f.properties?.id),f] as const));
     const fronts:FeatureCollection['features']=o.campaigns.filter(c=>c.active).flatMap(c=>[...new Set(c.occupied)].flatMap(id=>{
@@ -700,6 +726,15 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
     (m.getSource('military-fronts') as ml.GeoJSONSource).setData({type:'FeatureCollection',features:fronts});
     return ()=>{cancelAnimationFrame(frame);document.removeEventListener('visibilitychange',visibility);};
   },[loaded,operationSignature,props.data,props.selectedEntity,props.playerCode,props.visibleBranches,props.foreignForces,alliesSignature,props.mode,props.running,props.territorialControls]);
+  useEffect(()=>{
+    const m=map.current;if(!m||!loaded)return;
+    let frame=0;
+    const timer=window.setInterval(()=>{
+      if(document.hidden)return;frame=(frame+1)%EXPLOSION_FRAMES;
+      for(const id of ['city-battle-dot','war-summary-dot'])if(m.getLayer(id)&&m.getLayoutProperty(id,'visibility')!=='none')m.setLayoutProperty(id,'icon-image',`explosion-${frame}`);
+    },260);
+    return()=>window.clearInterval(timer);
+  },[loaded]);
   useEffect(()=>{const m=map.current;if(!m||!loaded)return;(m.getSource('rebels') as ml.GeoJSONSource).setData({type:'FeatureCollection',features:(props.operations?.rebels||[]).filter(r=>r.status==='active').map(r=>({type:'Feature' as const,geometry:{type:'Point' as const,coordinates:r.position},properties:{id:r.id,fighters:r.fighters,label:`⚔ Rebelles · ${r.name} · ${troopCount(r.fighters)}`}}))});},[loaded,props.operations?.rebels]);
   useEffect(()=>{const m=map.current;if(!m||!loaded)return;(m.getSource('revolts') as ml.GeoJSONSource).setData({type:'FeatureCollection',features:(props.revolts||[]).filter(r=>r.status==='active').map(r=>({type:'Feature' as const,geometry:{type:'Point' as const,coordinates:r.position},properties:{label:`! Révolte · ${r.name} · ${Math.round(r.intensity)}/100`}}))});},[loaded,props.revolts]);
   return <div className="map" ref={container}/>;
