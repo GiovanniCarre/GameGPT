@@ -7,7 +7,7 @@ const items:readonly {label:string;Icon:LucideIcon;pages:readonly Entry[]}[]=[
   {label:'Économie',Icon:Coins,pages:[['economy','overview','Vue d’ensemble'],['economy','budget','Budget et ministères'],['economy','taxes','Impôts et taxes'],['economy','debt','Dette et emprunts'],['economy','sovereign','Défaut souverain'],['energy','electricity','Énergie']]},
   {label:'Politique',Icon:Landmark,pages:[['politics','cabinet','Gouvernement et Parlement'],['politics','power','Pouvoir exécutif'],['politics','regime','Constitution']]},
   {label:'Société',Icon:Users,pages:[['population','demography','Population'],['population','social_policy','Santé, emploi et syndicats'],['development','education','Éducation et recherche'],['population','revolts','Ordre public']]},
-  {label:'International',Icon:Globe2,pages:[['diplomacy','world','Situation mondiale'],['diplomacy','relations','Relations et accords'],['diplomacy','alliances','Alliances'],['diplomacy','territories','Guerres et territoires'],['europe','overview','Union européenne']]},
+  {label:'International',Icon:Globe2,pages:[['diplomacy','world','Situation mondiale'],['diplomacy','relations','Relations et accords'],['diplomacy','alliances','Alliances'],['diplomacy','summits','Sommets internationaux'],['diplomacy','territories','Guerres et territoires'],['europe','overview','Union européenne']]},
   {label:'Défense',Icon:Shield,pages:[['defense','forces','Armée'],['defense','equipment','Arsenal et bases'],['defense','reports','Rapports de guerre']]},
   {label:'Bilan',Icon:BarChart3,pages:[['statistics','indicators','Indicateurs'],['statistics','events','Journal']]},
 ];

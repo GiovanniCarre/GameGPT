@@ -51,7 +51,7 @@ fn war_subject(topic:&str,operations:&crate::operations::Operations)->Option<(u6
 }
 fn deadline(topic:&str)->bool {
     if topic.starts_with("enemy-alliance-")||topic.starts_with("tax-reform-"){return true;}
-    ["alliance-call-","regional-revolt-","fortnight-war-","state-decision-","meeting-","imotion-","institution-","election-","bill-","vote-","world-war-","operation-peace-","operation-surrender-","peace-result-","operation-war-","eu-vote-","military-strike-result-","military-delivery-","power-complete-","factory-ready-","arms-sale-"].iter().any(|prefix|topic.starts_with(prefix))||["political-49-3","social-reform","mandate-ended"].contains(&topic)
+    ["alliance-call-","regional-revolt-","fortnight-war-","state-decision-","meeting-","imotion-","institution-","election-","bill-","vote-","world-war-","operation-peace-","operation-surrender-","peace-result-","operation-war-","eu-vote-","military-strike-result-","military-delivery-","power-complete-","factory-ready-","arms-sale-","summit-"].iter().any(|prefix|topic.starts_with(prefix))||["political-49-3","social-reform","mandate-ended"].contains(&topic)
 }
 impl Presidency {
     // An open subject is updated instead of issuing a new visitor every hour.
@@ -304,6 +304,10 @@ impl Presidency {
             if n.europe.funds_suspended {self.report(hour,"eu-funds",delegate,"Les fonds européens sont suspendus",format!("{} Votre contribution annuelle de {:.1} millions {} reste due, mais les fonds ne sont plus versés.",n.europe.suspension_reason,n.europe.annual_contribution,e.profile.currency),"Rétablissez les garanties institutionnelles ou signez la paix avec l’État membre concerné. Consultez le budget européen.","urgent","Fonds suspendus".into(),("europe","budget"),168,&mut notes);}
             if let Some(p)=n.europe.proposals.iter().find(|p|p.status=="pending") {self.report(hour,&format!("eu-vote-{}",p.id),delegate,"Un dossier européen attend les délégations",format!("Dossier #{} : {} États favorables, {:.1} % de population. {} Vote dans {} heures de jeu.",p.id,p.yes_states,p.population_share,p.reason,p.vote_hour.saturating_sub(hour)),"Négociez les délégations, choisissez la position de votre pays et reprenez le temps depuis le Conseil européen.","watch",format!("{} États favorables",p.yes_states),("europe","council"),168,&mut notes);}
             if let Some(event)=n.events.iter().rev().find(|event|event.kind=="europe"&&hour.saturating_sub(event.hour)<=24&&(event.text.contains("adopt")||event.text.contains("rejet")||event.text.contains("adhésion")||event.text.contains("retrait"))) {self.report(hour,&format!("eu-event-{}",event.id),delegate,"Décision des institutions européennes",event.text.clone(),"Consultez les décisions et leurs conséquences dans Union européenne.","info","Dossier européen".into(),("europe","council"),87600,&mut notes);}
+        }
+        if let Some(s)=n.diplomacy.summits.iter().find(|s|s.status=="open"){
+            let pending=s.resolutions.iter().filter(|r|r.player_vote.is_none()).count();
+            self.report(hour,&format!("summit-{}",s.id),("Alice Montbrun","Ministre des Affaires étrangères"),"Un sommet international s’ouvre",format!("{} réunit {} pays. {} résolution(s) attendent votre position ; vote dans {} heures de jeu. Sans position, votre délégation s’abstient.",s.name,s.participants.len(),pending,s.vote_hour.saturating_sub(hour)),"Choisissez votre vote sur chaque résolution : voter avec un pays améliore vos relations, voter contre les dégrade.","watch",format!("{pending} vote(s) en attente"),("diplomacy","summits"),168,&mut notes);
         }
         for event in n.world.decisions.iter().rev().filter(|event|event.kind=="war"&&hour.saturating_sub(event.hour)<=24).take(1){
             let topic=format!("world-war-{}",event.id);

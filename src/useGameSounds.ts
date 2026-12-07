@@ -1,6 +1,6 @@
 import {useEffect,useRef} from 'react';
 import type {GameSnapshot} from './useGame';
-import {playSound,type SoundName} from './sound';
+import {playSound,setMusicActive,setMusicMood,type SoundName} from './sound';
 
 type Seen={engine:string;country:string;inbox:number;campaigns:Map<number,boolean>;missions:Map<number,string>;battles:Set<number>;cities:Map<number,string>;revolts:Set<number>;produced:number};
 
@@ -22,7 +22,9 @@ export function useGameSounds(game:GameSnapshot|null){
   const lastAmbient=useRef(0);
   useEffect(()=>{
     const nation=game?.nation,player=game?.country?.code;
+    setMusicActive(!!game?.has_game&&!!player);
     if(!game?.has_game||!nation||!player){seen.current=null;return;}
+    setMusicMood((nation.operations?.campaigns||[]).some(c=>c.active&&(c.a===player||c.b===player))?'war':'peace');
     const o=nation.operations,inbox=nation.presidency?.inbox||[];
     const involves=(a:string,b:string)=>a===player||b===player;
     const next:Seen={

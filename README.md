@@ -2,6 +2,12 @@
 
 Carte mondiale plane, choix du pays, calendrier horaire, finances publiques, parlement, diplomatie, conflits régionaux, électricité et démographie. Les calculs et décisions sont gérés par le moteur Rust local.
 
+Au lancement, un écran titre (`src/LaunchScreen.tsx`) affiche un globe animé en fond, avec les liaisons entre pays, et propose **Continuer**, **Nouvelle partie**, **Charger une partie**, **Paramètres** (son, musique, plein écran) et **Crédits** défilants. Le bouton pays de la barre du haut ramène à cet écran (la partie est mise en pause).
+
+**Nouvelle partie** transforme la carte en sélecteur : le survol d’un pays affiche son nom et s’il est jouable, un clic le choisit, la caméra vole vers lui et une fiche affiche drapeau, dirigeant fictif, population, PIB, croissance, dette et chômage. Un territoire non jouable est seulement signalé. La liste des pays (recherche, continents, flèches, Entrée, double-clic) reste disponible en dépliant le panneau de gauche. Les crédits sont signés Giovanni Carré et Claude (Anthropic).
+
+**Succès** : 21 succès (`src/achievements.tsx`) récompensent la durée du mandat, la popularité, la stabilité, l’économie (croissance, chômage, désendettement), la diplomatie (accords, alliances, programme européen) et la guerre (entrée en guerre, conquêtes, retour à la paix), plus deux succès secrets. Ils sont calculés dans l’interface à partir de l’état du jeu et conservés dans le navigateur (`localStorage`, clé `gamegpt-achievements`), pour toutes les parties. Un bandeau doré et un bruitage annoncent chaque déblocage ; la vitrine **Succès** de l’écran titre montre la progression, le pays et la date d’obtention.
+
 La carte occupe tout l’écran, sans panneau Présidence/Atlas ni bandeau de marque. Le drapeau, le pays et les commandes du temps restent en haut à gauche ; le dirigeant et ses indicateurs figurent à droite. Les interventions arrivent sous forme de notifications compactes à gauche. Plusieurs sont visibles simultanément ; cliquer ouvre le rapport avec portrait, rôle et nationalité. Un clic droit archive la notification dans la sauvegarde. « Effacer toutes les notifications » remet à zéro les messages visibles et les suivis programmés, en conservant la mémoire des alertes traitées pour éviter leur retour immédiat. Aucun dialogue ne s’ouvre automatiquement. Notifications permet de basculer vers les messages conservés ; la croix ou Échap ferment uniquement le rapport ouvert. Six menus se trouvent au bas de la carte : **Économie** (vue d’ensemble, budget et ministères, impôts, dette, défaut souverain, énergie), **Politique** (gouvernement et Parlement, pouvoir exécutif, constitution), **Société** (population, santé/emploi/syndicats, éducation et recherche, ordre public), **International** (situation mondiale, relations et accords, alliances, guerres et territoires, Union européenne), **Défense** et **Bilan**. Chaque entrée ouvre un panneau dont les onglets donnent accès au détail. Survoler ouvre les sous-menus ; cliquer ouvre une modale. Échap, la croix ou le fond ferment la modale.
 
 Les couleurs, rayons et polices viennent de la charte définie dans `src/app.css` ; `src/ui.css`, chargé en dernier, aligne cartes, boutons, onglets, messages et champs de tous les panneaux, y compris le tableau Défense.
@@ -235,7 +241,7 @@ Deux conteneurs : Nginx pour le frontend, Rust pour l’état de partie et l’h
 
 ## Sauvegarde
 
-Une seule partie locale. Le volume Docker `gamegpt_game-data` contient `save.json`. La sauvegarde automatique a lieu toutes les deux semaines de jeu, et au plus toutes les 30 secondes réelles ; une sauvegarde est aussi demandée à la pause, à la fermeture normale et avec le bouton de sauvegarde. Après un redémarrage du moteur, la partie restaurée est en pause. Une interruption brutale peut perdre la progression depuis la dernière sauvegarde confirmée : deux semaines de jeu, ou jusqu’à 30 secondes réelles en vitesse maximale (environ 7 mois de jeu).
+Plusieurs parties locales : chaque nouvelle partie reçoit son propre emplacement (`saves/partie-<horodatage>.json`, accompagné d’un petit `.meta.json` avec nom, pays et date) et la partie en cours est enregistrée avant d’en commencer ou d’en charger une autre. L’ancien `save.json` reste une sauvegarde comme les autres, et `active-slot.txt` retient la dernière partie ouverte, reprise au redémarrage du moteur. **Charger une partie** liste les sauvegardes ; la partie ouverte peut être copiée (point de sauvegarde) et les autres supprimées après confirmation. API : `GET /api/saves`, `POST /api/saves/load|copy|delete`. Le volume Docker `gamegpt_game-data` contient ces fichiers. La sauvegarde automatique a lieu toutes les deux semaines de jeu, et au plus toutes les 30 secondes réelles ; une sauvegarde est aussi demandée à la pause, à la fermeture normale et avec le bouton de sauvegarde. Après un redémarrage du moteur, la partie restaurée est en pause. Une interruption brutale peut perdre la progression depuis la dernière sauvegarde confirmée : deux semaines de jeu, ou jusqu’à 30 secondes réelles en vitesse maximale (environ 7 mois de jeu).
 
 `docker compose down` arrête l’application en conservant ce volume. **Ne pas utiliser `docker compose down -v` si la partie doit être conservée.**
 
@@ -296,7 +302,7 @@ Dans un second terminal :
 cargo run --manifest-path engine/Cargo.toml
 ```
 
-La carte et l’interface sont sur http://localhost:5173. Le serveur Vite transmet `/api` au moteur natif sur 8081. Hors Docker, la sauvegarde se trouve dans `.game/save.json`.
+La carte et l’interface sont sur http://localhost:5173. Le serveur Vite transmet `/api` au moteur natif sur 8081. Hors Docker, les sauvegardes se trouvent dans `.game/` (`save.json` et `.game/saves/`).
 
 ```powershell
 npm run build
