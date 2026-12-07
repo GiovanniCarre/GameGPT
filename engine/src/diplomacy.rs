@@ -57,7 +57,7 @@ impl Nation {
         for t in give.iter().chain(ask){if !t.amount.is_finite()||t.amount<0.{return Err("Montant invalide.");}}
         let mutual=["trade","alliance","non_aggression"];
         for kind in mutual{if give.iter().chain(ask).filter(|t|t.kind==kind).count()>1{return Err("Un accord mutuel ne peut figurer qu’une fois dans la proposition.");}}
-        let ours=e.gdp().max(1.),theirs=self.gdp_in_ours(e,target);
+        let ours=e.gdp().max(1.);let theirs=self.gdp_in_ours(e,target);
         let weight=(ours/theirs).sqrt().clamp(0.2,5.);
         let threatened=self.at_war(target)||self.world.pairs.iter().any(|p|(p.a==target||p.b==target)&&p.trust< -35.);
         let our_war=self.at_war(player);

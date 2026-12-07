@@ -499,7 +499,7 @@ impl Operations {
             // Menace : puissance des divisions du pays voisin dans les zones qui touchent chaque zone de la frontière.
             let mut foreign=HashMap::<u32,f64>::new();
             for (i,g) in self.groups.iter().enumerate(){if g.country==other&&power[i]>0.{*foreign.entry(g.zone_id).or_default()+=power[i];}}
-            let threat:HashMap<u32,f64>=front.iter().map(|&f|(f,1.+self.neighbors(f).iter().filter(|v|control.get(v).is_some_and(|c|*c==other)).map(|v|foreign.get(v).copied().unwrap_or(0.)/DIVISION_SIZE).sum::<f64>())).collect();
+            let threat:HashMap<u32,f64>=front.iter().map(|&f|(f,1.+self.neighbors(f).iter().filter(|v|control.get(*v).is_some_and(|c|*c==other)).map(|v|foreign.get(v).copied().unwrap_or(0.)/DIVISION_SIZE).sum::<f64>())).collect();
             // Nombre de divisions voulu dans chaque zone.
             let mut slots=HashMap::<u32,usize>::new();
             if members.len()>=front.len(){

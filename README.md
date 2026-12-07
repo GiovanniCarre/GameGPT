@@ -279,10 +279,11 @@ Seules les provinces occupées par le joueur sont concernées ; les occupations 
 La carte du jeu est notre propre découpage, générée par `scripts/simplify-regions.mjs` (`npm run data:provinces`) à partir des 4 513 subdivisions de Natural Earth gardées dans `.cache` : **955 provinces** et **1 029 villes**.
 
 - **Provinces** : l’objectif par pays dépend de sa superficie, de 1 province sous 10 000 km² à 11 au-delà de 2 millions de km² (2 sous 40 000, 3 sous 120 000, 5 sous 200 000, 7 sous 600 000, 9 sous 2 millions), plus 2 au-delà de 100 millions d’habitants, avec au plus une province par tranche de 20 000 km². Aucune province ne descend sous 3 000 km² sauf si le pays entier est plus petit. Les 18 régions françaises (13 métropolitaines et 5 d’outre-mer) restent inchangées. Les regroupements officiels de la source servent de base, puis les provinces les plus petites rejoignent leur voisine terrestre la moins chargée ; une île importante reste séparée tant que des fusions terrestres sont possibles. Le champ `parts` liste les subdivisions d’origine ; la recherche le consulte.
+- **Zones militaires** : `scripts/prepare-zones.mjs` (`npm run data:zones`) découpe chaque province en 1 à 9 zones selon sa superficie (une zone par tranche d’environ 18 000 km²), soit **3 934 zones**. Des points tirés dans la province sont regroupés en paquets (k-moyennes), puis chaque cellule de Voronoï des centres est découpée par le contour de la province. Le tirage est déterministe. Le script écrit `public/data/zones.geojson` (contours, pour la carte) et `public/data/zones.json` (province, nom, centre et zones voisines, lus par le moteur et par la carte). Deux zones sont voisines quand elles partagent au moins deux sommets arrondis au millième de degré ; 108 zones d’îles n’ont aucune voisine terrestre. Une zone porte le nom de sa plus grande ville, sinon celui de sa province suivi du secteur.
 - **Villes** : une seule ville par province, la plus peuplée, plus les capitales nationales et jusqu’à deux mégapoles de plus de 2 millions d’habitants par province. Sources : GeoNames `cities500` pour le monde, communes officielles de l’API Découpage administratif pour la France (arrondissements municipaux exclus). Les populations sont documentaires, pas des estimations pour la date du jeu.
 - **Style « état-major »** : océan sombre quadrillé tous les 15°, lueur côtière, pays en pastels mats, frontières à l’encre, provinces en pointillés fins, noms de pays en capitales espacées, capitales nationales en points rouges.
 - **Affichage** : les sources de la carte ne calculent leurs tuiles que jusqu’au zoom 10 (12 pour les unités, fronts et territoires), puis les agrandissent ; les tracés sont légèrement lissés. Le zoom et le déplacement demandent donc beaucoup moins de calcul, sans différence visible à l’échelle des pays et des provinces.
-- **Sauvegardes** : chaque partie enregistre la version des règles (`map_version`, actuellement 4 : carte GameGPT, divisions et front par province). Les parties d’une ancienne version sont refusées avec un message, restent listées en grisé dans « Charger une partie » et leur fichier n’est ni modifié ni supprimé. `public/data/region-aliases.json` ne contient plus d’alias.
+- **Sauvegardes** : chaque partie enregistre la version des règles (`map_version`, actuellement 5 : carte GameGPT, zones militaires et armées). Les parties d’une ancienne version sont refusées avec un message, restent listées en grisé dans « Charger une partie » et leur fichier n’est ni modifié ni supprimé. `public/data/region-aliases.json` ne contient plus d’alias.
 
 Les comptes de couverture exacts et la date d’import figurent dans `public/data/manifest.json`.
 
@@ -293,7 +294,7 @@ Les comptes de couverture exacts et la date d’import figurent dans `public/dat
 - France : [API Découpage administratif](https://geo.api.gouv.fr/), Licence Ouverte 2.0. Les communes sont téléchargées par région et filtrées par population.
 - Détails optionnels : [OpenFreeMap](https://openfreemap.org/) et [OpenStreetMap](https://www.openstreetmap.org/copyright), ODbL. Attribution présente sur la carte.
 
-Les données sont livrées dans le projet ; leur régénération nécessite Internet : `npm run data`. Pour régénérer seulement les villes : `npm run data:cities`, ou l’économie : `npm run data:economy`. Les téléchargements sont mis en cache dans `.cache`.
+Les données sont livrées dans le projet ; leur régénération nécessite Internet : `npm run data`. Pour régénérer seulement les villes : `npm run data:cities`, les zones militaires : `npm run data:zones`, ou l’économie : `npm run data:economy`. Les téléchargements sont mis en cache dans `.cache`.
 
 ## Développement et vérification
 
@@ -445,7 +446,7 @@ Pendant un **entretien avec un dirigeant**, « Proposer une cession régionale �
 Les nouveaux états sont ajoutés aux sauvegardes existantes avec des valeurs par défaut ; les heures antérieures ne sont pas rejouées. Fermer puis relancer **Lancer GameGPT.cmd** utilise les sources modifiées. Aucune compilation, aucun test, lint, contrôle de types ni essai de l’application n’a été exécuté pour cette modification, conformément à AGENTS.md.
 ## Fronts nationaux, déplacements et stabilité du cabinet
 
-La guerre terrestre se joue **par divisions et par provinces** ; elle est décrite dans la section « Guerre terrestre : divisions et front ». Aviation, lance-missiles et antimissiles restent à leurs bases et frappent à distance ; la marine conserve ses ordres de navigation.
+La guerre terrestre se joue **par divisions, zones et armées** ; elle est décrite dans la section « Guerre terrestre : divisions, zones et armées ». Aviation, lance-missiles et antimissiles restent à leurs bases et frappent à distance ; la marine conserve ses ordres de navigation.
 
 Chaque ville distingue son pays souverain du pays qui la contrôle militairement ; quand une province tombe, toutes ses villes suivies changent de mains avec elle (elles reviennent à leur pays souverain si c’est l’assaillant ou un pays hors du conflit). Le score dépend de la fraction du territoire contrôlée, province par province, et non du temps passé près du premier objectif. Une capitulation peut également résulter de pertes militaires majeures. Les conditions définitives se négocient toujours par traité.
 
@@ -455,36 +456,45 @@ La censure automatique ordinaire exige une crise grave continue d’au moins 14 
 
 ## IA militaire et gouvernements autonomes
 
-L’IA des fronts commande les divisions automatiques du joueur et des adversaires ; elle est décrite dans la section « Guerre terrestre : divisions et front ». Les ordres manuels restent prioritaires.
+L’IA des fronts commande les divisions automatiques du joueur et des adversaires ; elle est décrite dans la section « Guerre terrestre : divisions, zones et armées ». Les ordres manuels restent prioritaires.
 
-## Guerre terrestre : divisions et front
+## Guerre terrestre : divisions, zones et armées
 
-**Divisions.** L’infanterie et les blindés sont organisés en divisions d’environ 15 000 hommes. Chaque division se trouve toujours dans une province, affichée au centre de celle-ci (ou sur sa ville principale). Au début d’une partie, les effectifs terrestres de chaque pays sont convertis en divisions, réparties d’abord dans les provinces frontalières. Le recrutement ajoute des hommes aux divisions existantes ou en crée de nouvelles : chaque jour, une formation de plus de 17 250 hommes est découpée en divisions, et un petit reste au repos (moins de 5 000 hommes) rejoint une division incomplète. Pas de terrain, de général ni de fortification pour l’instant.
+**Zones.** Chaque province est découpée en zones militaires (voir « Zones militaires » plus haut). Les divisions, le front et les combats terrestres se jouent par zone ; la propriété, l’économie et les villes restent attachées à la province. Une zone prise est tenue par le pays qui l’a prise ; **une province change de mains quand un pays tient la majorité de ses zones**, avec ses villes (occupée, ou libérée si elle revient légalement à ce pays ou à un pays avec lequel il n’est pas en guerre). À la paix, les zones prises reviennent au contrôleur de leur province. L’annexion se fait toujours par traité.
 
-**Provinces voisines.** Deux provinces sont voisines lorsqu’elles partagent au moins deux sommets de leur tracé (arrondis au millième de degré). Le moteur et la carte appliquent la même règle au même fichier `regions.geojson`. Une île n’a donc aucune voisine : elle ne peut pas être attaquée par voie de terre.
+**Divisions.** L’infanterie et les blindés sont organisés en divisions d’environ 15 000 hommes. Chaque division se trouve toujours dans une zone, affichée en son centre. Au début d’une partie, les effectifs terrestres de chaque pays sont convertis en divisions, placées d’abord dans les zones qui touchent un autre pays. Le recrutement ajoute des hommes aux divisions existantes ou en crée de nouvelles : chaque jour, une formation de plus de 17 250 hommes est découpée en divisions de la même armée, et un petit reste au repos (moins de 5 000 hommes) rejoint une division incomplète de la même armée. Pas de terrain, de général ni de fortification pour l’instant.
 
-**Ordres.** En vue Militaire, un clic sélectionne une division, Maj+clic en ajoute ou en retire d’autres. Les provinces voisines de la première division sont surlignées : en bleu pour un déplacement, en rouge pour une attaque. Un clic droit sur une province donne l’ordre à toutes les divisions sélectionnées :
-- province contrôlée par votre pays : déplacement de province voisine en province voisine à travers votre territoire (5 km/h pour l’infanterie, 7 km/h pour les blindés, entre les centres des provinces) ;
-- province ennemie : la division rejoint une de vos provinces voisines de la cible, puis attaque.
+**Sur la carte.** En vue Militaire, les limites de zones sont tracées en fin pointillé. Les divisions d’une même zone, d’un même pays, d’une même armée et avec le même mouvement forment **un seul pion**, qui affiche leur nombre et leur effectif total (« 4 div. · 60 k »). Le survol donne la zone, l’armée, l’état et la cible. Le pion d’une division d’armée est cerclé de la couleur de son armée.
 
-Une division qui a reçu un ordre manuel ne revient plus à l’IA ; « Relancer les offensives automatiques » rend toutes les divisions au commandement automatique. Sans itinéraire terrestre (île, territoire coupé), un retour vers une province contrôlée se fait par transfert stratégique direct.
+**Sélection et ordres.**
+- Clic sur un pion : toute la pile est sélectionnée ; Maj+clic ajoute ou retire une pile ; **Maj+glisser** sélectionne toutes vos divisions dans un rectangle.
+- Les zones voisines de la première division sélectionnée sont surlignées : en bleu pour un déplacement, en rouge pour une attaque.
+- Clic droit sur une zone : ordre à toutes les divisions sélectionnées. Zone contrôlée par votre pays : déplacement de zone voisine en zone voisine à travers votre territoire (5 km/h pour l’infanterie, 7 km/h pour les blindés, entre les centres des zones). Zone ennemie : la division rejoint une de vos zones voisines de la cible, puis attaque.
+- Une division qui reçoit un ordre manuel quitte son armée et le commandement automatique ; « Relancer les offensives automatiques » rend les divisions hors armée à l’IA. Sans itinéraire terrestre (île, territoire coupé), un retour vers une zone contrôlée se fait par transfert stratégique direct.
 
-**Ligne de front.** Pour chaque guerre, le front est la frontière commune entre les provinces tenues par les deux camps. Il est tracé en ligne sur la carte militaire (rouge pour vos guerres, orange pour les autres) et recalculé chaque heure.
+**Armées.** La barre des armées, en bas de la vue Militaire, liste vos armées (jusqu’à vingt-quatre), chacune avec sa couleur, son nombre de divisions et sa frontière.
+- Avec des divisions sélectionnées hors armée : « Nouvelle armée » les regroupe (1re Armée, 2e Armée…) ; « + » sur une armée les y ajoute.
+- Clic sur une armée : elle est sélectionnée en entier. **Clic gauche près d’une frontière terrestre** : l’armée est affectée à la frontière avec ce pays (la frontière visée est tracée en pointillé blanc au survol). Un clic dans une zone étrangère qui touche votre territoire désigne ce pays ; un clic dans une de vos zones désigne le pays voisin le plus proche du clic.
+- Une armée affectée répartit ses divisions le long de toute sa frontière avec ce pays, toutes les six heures et dès l’affectation : au moins une division par zone frontalière quand elle en a assez, le reste en proportion de la puissance des divisions de ce pays dans les zones voisines ; sinon les zones les plus menacées d’abord, puis des zones espacées le long de la frontière. Les divisions déjà en place gardent leur poste. Elle suit la frontière quand le front avance ou recule. Elle **défend** : elle n’attaque pas d’elle-même. La frontière tenue est tracée à la couleur de l’armée.
+- Clic droit sur une zone avec une armée sélectionnée : toute l’armée s’y rend ou l’attaque, et son affectation est levée. « Lever l’affectation » et « Dissoudre » sont dans la barre. Une armée sans division est dissoute chaque jour.
 
-**Combat.** Les attaquants (dans les provinces voisines) affrontent toutes les divisions ennemies présentes dans la province attaquée. La puissance de chaque division dépend de son effectif, de son matériel, de la préparation, de la recherche et de son **organisation** (une division épuisée garde un quart de sa force) ; le défenseur reçoit un bonus général de 25 %. Chaque heure :
+**Ligne de front.** Pour chaque guerre, le front est la frontière commune entre les zones tenues par les deux camps. Il est tracé en ligne sur la carte militaire (rouge pour vos guerres, orange pour les autres) et recalculé chaque heure. Les « provinces du front » d’une campagne sont celles qui contiennent une zone du front.
+
+**Combat.** Les attaquants (dans les zones voisines) affrontent toutes les divisions ennemies présentes dans la zone attaquée. La puissance de chaque division dépend de son effectif, de son matériel, de la préparation, de la recherche et de son **organisation** (une division épuisée garde un quart de sa force) ; le défenseur reçoit un bonus général de 25 %. Chaque heure :
 - les pertes humaines et matérielles dépendent du rapport de forces ;
 - l’organisation baisse des deux côtés, plus vite pour le camp le plus faible ;
-- un défenseur dont l’organisation passe sous 10 % se replie vers une province voisine de son pays, ou se rend s’il est encerclé (ses soldats comptent comme pertes militaires, pas comme morts) ;
-- un attaquant sous 15 % d’organisation interrompt l’attaque et reste dans sa province.
+- un défenseur dont l’organisation passe sous 10 % se replie vers une zone voisine de son pays, ou se rend s’il est encerclé (ses soldats comptent comme pertes militaires, pas comme morts) ;
+- un attaquant sous 15 % d’organisation interrompt l’attaque et reste dans sa zone ;
+- les pertes civiles touchent la ville principale de la province, réparties entre ses zones.
 
 Hors combat, l’organisation remonte de 2 points par heure au repos et de 0,8 point en marche.
 
-**Prise de province.** Une province attaquée et vide de défenseurs tombe après 6 heures si ses défenseurs ont été battus, après 24 heures si elle n’était pas défendue. Les attaquants y entrent et le front avance. Si la province appartient légalement à l’attaquant ou à un pays avec lequel il n’est pas en guerre, elle est libérée au lieu d’être occupée. L’occupation se transforme en annexion seulement par traité.
+**Prise de zone.** Une zone attaquée et vide de défenseurs tombe après 4 heures si ses défenseurs ont été battus, après 12 heures si elle n’était pas défendue. Les attaquants y entrent et le front avance. Les rapports annoncent les provinces qui changent de mains, pas chaque zone.
 
-**IA des fronts.** Toutes les six heures, chaque pays en guerre :
-- répartit ses divisions automatiques sur les provinces de son front, en proportion de la menace ennemie voisine ;
-- prend les provinces ennemies vides avec une seule division ;
-- attaque une province défendue quand ses divisions prêtes (organisation d’au moins 60 %) y ont au moins 1,5 fois la puissance défensive ennemie.
+**IA des fronts.** Toutes les six heures, chaque pays en guerre, avec ses divisions automatiques hors armée :
+- répartit ses divisions sur les zones de son front, en proportion de la menace ennemie voisine ;
+- prend les zones ennemies vides avec une seule division ;
+- attaque une zone défendue quand ses divisions prêtes (organisation d’au moins 60 %) y ont au moins 1,5 fois la puissance défensive ennemie.
 
 Ces valeurs sont des règles de jeu, à équilibrer. Aucune compilation, aucun test ni aucun essai de l’application n’a été exécuté pour cette refonte, conformément à AGENTS.md.
 

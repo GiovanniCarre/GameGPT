@@ -1,10 +1,11 @@
 import {registerUnitImages,unitImageId} from './MilitaryIcon';
-import {provinceGraph,provinceControllers,frontLines} from './provinceGraph';
+import {provinceControllers} from './provinceGraph';
+import {armyColors,armyFrontLines,borderCountryAt,borderSegments,zoneControllers,zoneFrontLines,type ZoneAtlas} from './zones';
 import { forwardRef, memo, useEffect, useImperativeHandle, useRef, useState } from 'react';
 import * as ml from 'maplibre-gl';
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import type { FeatureCollection } from 'geojson';
-import type {Campaign,CityBattle,Operations,MilitaryEntity,Point,TacticalOrder} from './operations';
+import type {Campaign,CityBattle,Force,Operations,MilitaryEntity,Point,TacticalOrder} from './operations';
 import {branches,operationStatus,symbols,troopCount} from './operations';
 import {countryFlag} from './countryFlag';
 import {blocColors} from './blocs';
@@ -22,7 +23,7 @@ export type MapCountryState={code:string;income:number;debt:number;growth:number
 export type AtlasData = Record<Kind, FeatureCollection>;
 export type FocusOptions = { padding?: { top: number; bottom: number; left: number; right: number }; duration?: number; maxZoom?: number };
 export type WorldMapHandle = { focus: (place: Place, options?: FocusOptions) => void; world: () => void; zoom: (delta: number) => void; flyTo: (point: [number, number], zoom?: number) => void };
-type Props = { data: AtlasData; mode: MapMode; level: Kind; regionsVisible: boolean; citiesVisible: boolean; selected: Place | null; playerCode: string | null; onSelect: (place: Place) => void; onInspectCountry: (place: Place,point?:{x:number;y:number}) => void; onView: (view: { lat: number; lng: number; zoom: number }) => void; onReady: () => void; onDetailStatus: (value: string) => void;operations?:Operations;selectedEntity?:MilitaryEntity|null;commandGroup?:number|null;visibleBranches?:string[];foreignForces?:boolean;running?:boolean;onEntitySelect?:(entity:MilitaryEntity,additive?:boolean)=>void;commandGroups?:number[];onTacticalOrder?:(order:TacticalOrder)=>void;onDeselect?:()=>void;revolts?:import('./statecraft').Revolt[];allies?:string[];onRevoltInspect?:()=>void;onWarInspect?:(campaign:number)=>void;picking?:boolean;playable?:string[] };
+type Props = { data: AtlasData; mode: MapMode; level: Kind; regionsVisible: boolean; citiesVisible: boolean; selected: Place | null; playerCode: string | null; onSelect: (place: Place) => void; onInspectCountry: (place: Place,point?:{x:number;y:number}) => void; onView: (view: { lat: number; lng: number; zoom: number }) => void; onReady: () => void; onDetailStatus: (value: string) => void;operations?:Operations;selectedEntity?:MilitaryEntity|null;commandGroup?:number|null;visibleBranches?:string[];foreignForces?:boolean;running?:boolean;onEntitySelect?:(entity:MilitaryEntity,additive?:boolean)=>void;commandGroups?:number[];zones?:ZoneAtlas|null;selectedArmy?:number|null;onArmyFront?:(country:string|null)=>void;onStackSelect?:(ids:number[],additive:boolean)=>void;onTacticalOrder?:(order:TacticalOrder)=>void;onDeselect?:()=>void;revolts?:import('./statecraft').Revolt[];allies?:string[];onRevoltInspect?:()=>void;onWarInspect?:(campaign:number)=>void;picking?:boolean;playable?:string[] };
 // Carte d’état-major : teintes franches pour les pays (deux voisins jamais de la même couleur), encre sombre pour les traits et les noms.
 const palette = countryPalette;
 const OCEAN = '#0e2131', INK = '#2c2b25', PAPER = '#f1ead6';
@@ -74,6 +75,8 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
   const map = useRef<ml.Map | null>(null);
   const current = useRef(props); current.current = props;
   const [loaded, setLoaded] = useState(false);
+  const zoneController=useRef<Map<number,string>>(new Map());
+  const previewCountry=useRef<string|null>(null);
   const [viewZoom,setViewZoom]=useState(1);
   const [remoteLoaded, setRemoteLoaded] = useState(false);
   const remote = useRef<string[]>([]);
@@ -118,9 +121,12 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
       m.addLayer({ id: 'coast-glow', type: 'line', source: 'countries', paint: { 'line-color': '#5d8ea6', 'line-opacity': .35, 'line-blur': 6, 'line-width': ['interpolate',['linear'],['zoom'],1,5,6,14] } });
       m.addLayer({ id: 'country-fill', type: 'fill', source: 'countries', paint: { 'fill-color': countryFillOf(countryColors(props.data.countries)), 'fill-opacity': .97 } });
       m.addLayer({ id: 'region-fill', type: 'fill', source: 'regions', paint: { 'fill-color': colors, 'fill-opacity': 0 } });
-      m.addLayer({ id: 'region-order', type: 'fill', source: 'regions', layout:{visibility:'none'}, paint: { 'fill-color': ['match',['coalesce',['feature-state','order'],''],'attack','#e3605a','move','#8fc1ff','rgba(0,0,0,0)'], 'fill-opacity': ['case',['==',['coalesce',['feature-state','order'],''],''],0,.34] } });
+      // Zones militaires (vue Militaire) : invisibles mais cliquables, surlignées quand une division peut s’y rendre.
+      m.addSource('zones',{type:'geojson',data:{type:'FeatureCollection',features:[]},promoteId:'id',maxzoom:10,tolerance:.6,buffer:64});
+      m.addLayer({id:'zone-fill',type:'fill',source:'zones',layout:{visibility:'none'},paint:{'fill-color':['match',['coalesce',['feature-state','order'],''],'attack','#e3605a','move','#8fc1ff','#000000'],'fill-opacity':['case',['==',['coalesce',['feature-state','order'],''],''],0,.34]}});
       // Limites de provinces : trait fin et discret ; seules les frontières nationales sont appuyées.
       m.addLayer({ id: 'region-border', type: 'line', source: 'regions', minzoom: 3, layout: { 'line-join': 'round' }, paint: { 'line-color': INK, 'line-opacity': ['interpolate',['linear'],['zoom'],3,.08,6,.2], 'line-width': ['interpolate',['linear'],['zoom'],3,.3,7,.7] } });
+      m.addLayer({id:'zone-border',type:'line',source:'zones',minzoom:3.5,layout:{visibility:'none','line-join':'round'},paint:{'line-color':INK,'line-opacity':['interpolate',['linear'],['zoom'],3.5,.14,7,.32],'line-width':['interpolate',['linear'],['zoom'],3.5,.3,7,.8],'line-dasharray':[2,2]}});
       m.addLayer({ id: 'country-border', type: 'line', source: 'countries', layout: { 'line-join': 'round' }, paint: { 'line-color': INK, 'line-width': ['interpolate',['linear'],['zoom'],1,1,6,2.4] } });
       m.addLayer({ id: 'player-fill', type: 'fill', source: 'player', paint: { 'fill-color': '#ffe0a0', 'fill-opacity': .12 } });
       m.addLayer({ id: 'player-border', type: 'line', source: 'player', paint: { 'line-color': '#dfc181', 'line-width': 2.1 } });
@@ -136,6 +142,11 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
       m.addSource('front-line',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
       m.addLayer({id:'front-line-casing',type:'line',source:'front-line',layout:{visibility:'none','line-join':'round','line-cap':'round'},paint:{'line-color':'#1c1414','line-opacity':.75,'line-width':['interpolate',['linear'],['zoom'],2,4,7,8]}});
       m.addLayer({id:'front-line',type:'line',source:'front-line',layout:{visibility:'none','line-join':'round','line-cap':'round'},paint:{'line-color':['case',['get','player'],'#ff5a4a','#f2a65a'],'line-width':['interpolate',['linear'],['zoom'],2,2,7,4.5]}});
+      // Frontières tenues par les armées, et frontière visée au survol quand une armée est sélectionnée.
+      m.addSource('army-front',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+      m.addLayer({id:'army-front',type:'line',source:'army-front',layout:{visibility:'none','line-join':'round','line-cap':'round'},paint:{'line-color':['get','color'],'line-width':['case',['get','selected'],['interpolate',['linear'],['zoom'],2,4,7,8],['interpolate',['linear'],['zoom'],2,2.5,7,5]],'line-opacity':['case',['get','selected'],1,.8],'line-offset':['interpolate',['linear'],['zoom'],2,-2,7,-5]}});
+      m.addSource('army-preview',{type:'geojson',data:{type:'FeatureCollection',features:[]}});
+      m.addLayer({id:'army-preview',type:'line',source:'army-preview',layout:{visibility:'none','line-join':'round','line-cap':'round'},paint:{'line-color':'#ffffff','line-width':['interpolate',['linear'],['zoom'],2,3,7,6],'line-opacity':.85,'line-dasharray':[1.5,1.2]}});
       m.addLayer({id:'foreign-front-label',type:'symbol',source:'military-fronts',filter:['has','foreign_label'],layout:{visibility:'none','text-field':['get','foreign_label'],'text-font':['Arial'],'text-size':12,'text-max-width':16},paint:{'text-color':'#ffdbb1','text-halo-color':'#302e34','text-halo-width':1.5}});
       m.addLayer({ id: 'selected-fill', type: 'fill', source: 'selection', paint: { 'fill-color': '#d6b66e', 'fill-opacity': .3 } });
       m.addLayer({ id: 'selected-border', type: 'line', source: 'selection', paint: { 'line-color': '#ffdc8d', 'line-width': 2.5 } });
@@ -197,17 +208,49 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
       const item=entity?(entity.kind==='group'?p.operations?.groups.find(g=>g.id===entity.id):entity.kind==='base'?p.operations?.bases.find(b=>b.id===entity.id):p.operations?.cities.find(c=>c.id===entity.id)):undefined;
       const position:Point=item?.position||[e.lngLat.lng,e.lngLat.lat];
       const region=m.queryRenderedFeatures(m.project(position),{layers:['region-fill']})[0];
+      const zone=m.queryRenderedFeatures(m.project(position),{layers:['zone-fill']})[0];
       const city=!entity?m.queryRenderedFeatures(e.point,{layers:['city-dot','city-label']})[0]:undefined;
-      p.onTacticalOrder({entity,placeId:city?Number(city.properties.PLACE_ID):undefined,region:region?Number(region.properties.id):-1,position});return true;
+      p.onTacticalOrder({entity,placeId:city?Number(city.properties.PLACE_ID):undefined,region:region?Number(region.properties.id):-1,zone:zone?Number(zone.properties.id):undefined,position});return true;
     };
-    const ownGroupAt=(point:ml.MapMouseEvent["point"]):MilitaryEntity|undefined=>{
+    const stackOf=(f:ml.MapGeoJSONFeature)=>String(f.properties.stack||'').split(',').filter(Boolean).map(Number);
+    const ownGroupAt=(point:ml.MapMouseEvent["point"]):(MilitaryEntity&{stack:number[]})|undefined=>{
       const p=current.current;
       const hits=m.queryRenderedFeatures(point,{layers:troopLayers}).filter(f=>f.properties.kind==='group'&&f.properties.country===p.playerCode);
       const ids=[...new Set(hits.map(f=>Number(f.properties.id)))].sort((a,b)=>a-b);
       if(!ids.length)return;
       const selected=p.selectedEntity?.kind==='group'?p.selectedEntity.id:-1;
-      return {kind:'group',id:ids.includes(selected)?selected:ids[0]};
+      const id=ids.includes(selected)?selected:ids[0];const hit=hits.find(f=>Number(f.properties.id)===id);
+      return {kind:'group',id,stack:hit?stackOf(hit):[]};
     };
+    // Clic (ou Maj+clic) sur un pion de divisions : toute la pile est sélectionnée.
+    const pickOwn=(point:ml.MapMouseEvent["point"],shift:boolean)=>{
+      const p=current.current;const own=ownGroupAt(point);if(!own)return false;
+      if(own.stack.length&&p.onStackSelect){p.onStackSelect(own.stack,shift);return true;}
+      const additive=shift&&p.commandGroup!=null;if(!additive&&p.selectedEntity?.kind===own.kind&&p.selectedEntity.id===own.id)p.onDeselect?.();else p.onEntitySelect?.(own,additive);return true;
+    };
+    // Maj+glisser en vue Militaire : sélection des divisions dans un rectangle.
+    {
+      const container=m.getCanvasContainer();let box:{start:ml.Point;el:HTMLDivElement}|null=null;
+      const local=(ev:MouseEvent)=>{const r=container.getBoundingClientRect();return new ml.Point(ev.clientX-r.left,ev.clientY-r.top);};
+      window.addEventListener('mousedown',ev=>{
+        const p=current.current;
+        if(ev.button!==0||!ev.shiftKey||p.mode!=='military'||!p.operations?.initialized||!p.onStackSelect||!(ev.target instanceof Node)||!container.contains(ev.target))return;
+        ev.preventDefault();ev.stopPropagation();
+        const el=document.createElement('div');el.className='map-select-box';container.appendChild(el);box={start:local(ev),el};
+      },true);
+      window.addEventListener('mousemove',ev=>{
+        if(!box)return;const q=local(ev),s=box.start;
+        Object.assign(box.el.style,{left:Math.min(s.x,q.x)+'px',top:Math.min(s.y,q.y)+'px',width:Math.abs(q.x-s.x)+'px',height:Math.abs(q.y-s.y)+'px'});
+      });
+      window.addEventListener('mouseup',ev=>{
+        if(!box)return;const s=box.start,q=local(ev);box.el.remove();box=null;
+        const p=current.current;
+        if(Math.abs(q.x-s.x)<5&&Math.abs(q.y-s.y)<5){pickOwn(s,true);return;}
+        const hits=m.queryRenderedFeatures([[Math.min(s.x,q.x),Math.min(s.y,q.y)],[Math.max(s.x,q.x),Math.max(s.y,q.y)]],{layers:troopLayers}).filter(f=>f.properties.kind==='group'&&f.properties.country===p.playerCode);
+        const ids=[...new Set(hits.flatMap(stackOf))];
+        if(ids.length)p.onStackSelect?.(ids,false);
+      });
+    }
     m.on('click', e => {
       // Choix du pays : la carte sert de sélecteur, seuls les pays comptent.
       if(current.current.picking){const p=current.current;const hit=m.queryRenderedFeatures([[e.point.x-4,e.point.y-4],[e.point.x+4,e.point.y+4]],{layers:['country-fill']})[0];if(!hit)return;const feature=p.data.countries.features.find(f=>f.properties?.id===hit.properties.id);if(feature)p.onSelect({kind:'countries',feature,name:placeName('countries',feature.properties||{}),country:countryName('countries',feature.properties||{})});return;}
@@ -215,7 +258,12 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
       if (!m.getLayer('country-fill')) return;
       const p = current.current;
       if(p.mode==='military'&&p.operations?.initialized){
-        const own=ownGroupAt(e.point);if(own){const additive=e.originalEvent.shiftKey&&p.commandGroup!=null;if(!additive&&p.selectedEntity?.kind===own.kind&&p.selectedEntity.id===own.id)p.onDeselect?.();else p.onEntitySelect?.(own,additive);return;}
+        if(pickOwn(e.point,e.originalEvent.shiftKey))return;
+        // Armée sélectionnée : un clic près d’une frontière l’y affecte.
+        if(p.selectedArmy!=null&&p.zones&&p.playerCode){
+          const zone=m.queryRenderedFeatures(e.point,{layers:['zone-fill']})[0];
+          p.onArmyFront?.(zone?borderCountryAt(p.zones,zoneController.current,p.playerCode,Number(zone.properties.id),[e.lngLat.lng,e.lngLat.lat]):null);return;
+        }
       }
       if(p.mode==='diplomatic'||(p.mode==='military'&&p.commandGroup==null)){const war=m.queryRenderedFeatures(e.point,{layers:['war-summary-marker','war-summary-dot']})[0];if(war){p.onWarInspect?.(Number(war.properties.campaign));return;}}
       if(m.queryRenderedFeatures(e.point,{layers:['revolt-dot','revolt-label']}).length){p.onRevoltInspect?.();return;}
@@ -258,8 +306,12 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
       const groupHit=hits.find(f=>f.properties.kind==='group');
       if(groupHit){
         const g=o.groups.find(v=>v.id===Number(groupHit.properties.id));if(!g)return;
-        const destination=g.destination?regionName(g.destination_region)||'position ciblée':'';
-        return {group:g.id,at:(groupHit.geometry.type==='Point'?groupHit.geometry.coordinates:g.position) as Point,html:head(g.country,g.name)+line(branches[g.branch]||g.branch,`${troopCount(g.personnel)} militaires`)+(g.branch!=='infantry'?line('Matériel',String(Math.round(g.equipment))):'')+line('État',operationStatus[g.status]||g.status)+(destination?line('Destination',destination):'')};
+        const zoneName=(id:number|null|undefined)=>id?p.zones?.byId.get(id)?.name||'':'';
+        const destination=g.destination?zoneName(g.destination_zone)||regionName(g.destination_region)||'position ciblée':'';
+        const count=Number(groupHit.properties.stack_count)||1,army=g.army!=null?o.armies?.find(a=>a.id===g.army):undefined;
+        const title=count>1?`${count} divisions`:g.name;
+        const body=count>1?line('Effectif',`${troopCount(Number(groupHit.properties.stack_personnel)||g.personnel)} militaires`):line(branches[g.branch]||g.branch,`${troopCount(g.personnel)} militaires`)+(g.branch!=='infantry'?line('Matériel',String(Math.round(g.equipment))):'');
+        return {group:g.id,at:(groupHit.geometry.type==='Point'?groupHit.geometry.coordinates:g.position) as Point,html:head(g.country,title)+body+(zoneName(g.zone_id)?line('Zone',zoneName(g.zone_id)):'')+(army?line('Armée',army.name+(army.front?` · frontière ${country(army.front)}`:'')):'')+line('État',operationStatus[g.status]||g.status)+(g.attack_zone?line('Attaque',zoneName(g.attack_zone)):'')+(destination&&!g.attack_zone?line('Destination',destination):'')};
       }
       const battleHit=hits.find(f=>f.source==='city-battles');
       if(battleHit){const b=(o.battles||[]).find(v=>v.id===Number(battleHit.properties.id));if(b)return {at:b.position,html:head(b.defender,`Assaut sur ${b.name}`)+siege(b)};}
@@ -284,10 +336,15 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
         m.getCanvas().style.cursor=feature?'pointer':'';
         return;
       }
+      if(p.mode==='military'&&p.selectedArmy!=null&&p.zones&&p.playerCode&&m.getSource('army-preview')){
+        const zone=m.queryRenderedFeatures(e.point,{layers:['zone-fill']})[0];
+        const country=zone?borderCountryAt(p.zones,zoneController.current,p.playerCode,Number(zone.properties.id),[e.lngLat.lng,e.lngLat.lat]):null;
+        if(country!==previewCountry.current){previewCountry.current=country;(m.getSource('army-preview') as ml.GeoJSONSource).setData({type:'FeatureCollection',features:country?[{type:'Feature',geometry:{type:'MultiLineString',coordinates:borderSegments(p.zones,zoneController.current,p.playerCode,country)},properties:{}}]:[]});}
+      }else if(previewCountry.current!==null&&m.getSource('army-preview')){previewCountry.current=null;(m.getSource('army-preview') as ml.GeoJSONSource).setData({type:'FeatureCollection',features:[]});}
       const card=hoverCard(e.point);
       setHovered(card?.group??-1);
       if(card){hoverPopup.setLngLat(card.at).setHTML(`<div class="map-hover-card">${card.html}</div>`);if(!hoverPopup.isOpen())hoverPopup.addTo(m);}else if(hoverPopup.isOpen())hoverPopup.remove();
-      m.getCanvas().style.cursor=p.mode==='military'&&p.commandGroup!=null?'crosshair':card||m.queryRenderedFeatures(e.point,{layers:['country-fill','city-dot']}).length?'pointer':'';
+      m.getCanvas().style.cursor=p.mode==='military'&&previewCountry.current?'pointer':p.mode==='military'&&p.commandGroup!=null?'crosshair':card||m.queryRenderedFeatures(e.point,{layers:['country-fill','city-dot']}).length?'pointer':'';
     });
     m.getCanvas().addEventListener('mouseleave',()=>{hoverPopup.remove();setHovered(-1);});
     m.on('contextmenu', e => {
@@ -450,8 +507,9 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
   },[loaded,props.data,props.military,props.playerCode,props.foreignWars]);
   const operationSignature=[
     props.operations?.initialized,
-    props.operations?.groups.map(g=>`${g.id}:${g.position.join(',')}:${g.personnel.toFixed(0)}:${g.destination?.join(',')}:${g.status}:${g.attack_target?.id}:${g.region_id}:${g.attack_region}`).join('|'),
+    props.operations?.groups.map(g=>`${g.id}:${g.position.join(',')}:${g.personnel.toFixed(0)}:${g.destination?.join(',')}:${g.status}:${g.attack_target?.id}:${g.zone_id}:${g.attack_zone}:${g.army}`).join('|'),
     props.commandGroups?.join(','),
+    props.operations?.armies?.map(a=>`${a.id}:${a.color}`).join(','),
     props.operations?.bases.map(b=>`${b.id}:${b.country}:${b.health}`).join('|'),
     props.operations?.cities.map(c=>`${c.id}:${c.country}:${c.controlled_by}:${c.population.toFixed(0)}`).join('|'),
     props.operations?.campaigns.map(c=>`${c.id}:${c.active}:${c.front_regions?.join(',')}:${c.occupied.join(',')}`).join('|'),
@@ -460,22 +518,30 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
     Math.floor(props.elapsedHours||0),
   ].join('#');
   const alliesSignature=props.allies?.join(',')||'';
-  const frontSignature=(props.operations?.campaigns.filter(c=>c.active).map(c=>`${c.id}:${c.a}:${c.b}:${c.front_regions?.length}`).join('|')||'')+'#'+(props.territorialControls||[]).map(c=>`${c.region_id}:${c.owner}`).join(',');
+  const zoneControlSignature=Object.entries(props.operations?.zone_control||{}).map(([z,c])=>`${z}:${c}`).join(',');
+  const frontSignature=(props.operations?.campaigns.filter(c=>c.active).map(c=>`${c.id}:${c.a}:${c.b}`).join('|')||'')+'#'+(props.territorialControls||[]).map(c=>`${c.region_id}:${c.owner}`).join(',')+'#'+zoneControlSignature;
   const orderGroup=props.operations?.groups.find(g=>g.id===props.commandGroup&&g.country===props.playerCode&&g.status!=='destroyed'&&(g.branch==='infantry'||g.branch==='armor'));
-  const orderSignature=orderGroup?`${orderGroup.id}:${orderGroup.region_id}`:'';
+  const orderSignature=orderGroup?`${orderGroup.id}:${orderGroup.zone_id}`:'';
+  const armySignature=(props.operations?.armies||[]).map(a=>`${a.id}:${a.front}:${a.color}`).join('|')+'#'+(props.selectedArmy??'');
   const orderStates=useRef<number[]>([]);
+  useEffect(()=>{const m=map.current;if(!loaded||!m||!props.zones||!m.getSource('zones'))return;(m.getSource('zones') as ml.GeoJSONSource).setData(props.zones.geo);},[loaded,props.zones]);
   useEffect(()=>{const m=map.current;if(!loaded||!m||!m.getSource('front-line'))return;
     const military=props.mode==='military'&&!!props.operations?.initialized;
-    for(const id of ['front-line-casing','front-line','region-order'])if(m.getLayer(id))m.setLayoutProperty(id,'visibility',military?'visible':'none');
-    const graph=provinceGraph(props.data.regions);const controllers=provinceControllers(props.data.regions,props.territorialControls);
-    (m.getSource('front-line') as ml.GeoJSONSource).setData(military?frontLines(graph,controllers,props.operations?.campaigns||[],props.playerCode):{type:'FeatureCollection',features:[]});
-    // Provinces voisines de la division sélectionnée : bleu pour un déplacement, rouge pour une attaque.
-    for(const id of orderStates.current)m.removeFeatureState({source:'regions',id},'order');
+    for(const id of ['front-line-casing','front-line','zone-fill','zone-border','army-front','army-preview'])if(m.getLayer(id))m.setLayoutProperty(id,'visibility',military?'visible':'none');
+    for(const id of orderStates.current)m.removeFeatureState({source:'zones',id},'order');
     orderStates.current=[];
-    if(!military||!orderGroup||!orderGroup.region_id)return;
+    const atlas=props.zones,empty={type:'FeatureCollection' as const,features:[]};
+    if(!military||!atlas){(m.getSource('front-line') as ml.GeoJSONSource).setData(empty);(m.getSource('army-front') as ml.GeoJSONSource).setData(empty);return;}
+    // Front et frontières d’armée tracés entre zones ; contrôleurs gardés pour les clics.
+    const controllers=zoneControllers(atlas,provinceControllers(props.data.regions,props.territorialControls),props.operations?.zone_control);
+    zoneController.current=controllers;
+    (m.getSource('front-line') as ml.GeoJSONSource).setData(zoneFrontLines(atlas,controllers,props.operations?.campaigns||[],props.playerCode));
+    (m.getSource('army-front') as ml.GeoJSONSource).setData(armyFrontLines(atlas,controllers,props.operations?.armies||[],props.playerCode,props.selectedArmy??null));
+    // Zones voisines de la division sélectionnée : bleu pour un déplacement, rouge pour une attaque.
+    if(!orderGroup?.zone_id)return;
     const enemies=new Set((props.operations?.campaigns||[]).filter(c=>c.active&&(c.a===props.playerCode||c.b===props.playerCode)).map(c=>c.a===props.playerCode?c.b:c.a));
-    for(const id of graph.neighbors.get(orderGroup.region_id)||[]){const owner=controllers.get(id);const order=owner===props.playerCode?'move':owner&&enemies.has(owner)?'attack':null;if(!order)continue;m.setFeatureState({source:'regions',id},{order});orderStates.current.push(id);}
-  },[loaded,props.mode,props.operations?.initialized,props.data,props.playerCode,frontSignature,orderSignature]);
+    for(const id of atlas.byId.get(orderGroup.zone_id)?.neighbors||[]){const owner=controllers.get(id);const order=owner===props.playerCode?'move':owner&&enemies.has(owner)?'attack':null;if(!order)continue;m.setFeatureState({source:'zones',id},{order});orderStates.current.push(id);}
+  },[loaded,props.mode,props.operations?.initialized,props.data,props.zones,props.playerCode,frontSignature,orderSignature,armySignature]);
   const militaryWarSignature=(props.operations?.campaigns.filter(c=>c.active).map(c=>`${c.a}:${c.b}`).join('|')||'')+'#'+(props.military?.fronts.filter(f=>f.status==='active').map(f=>f.target).join('|')||'');
   useEffect(()=>{
     const m=map.current;if(!m||!loaded||props.mode!=='military')return;
@@ -519,7 +585,15 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
     };
     const visibleCountry=(country:string)=>props.foreignForces||country===props.playerCode||enemies.has(country)||allies.has(country)||belligerents.has(country);
     for(const b of o.bases.filter(b=>b.health>0&&visibleCountry(b.country)))add('base',b.id,b.country,b.position,b.name,'⌂');
-    const visibleGroups=o.groups.filter(g=>g.status!=='destroyed'&&g.personnel>0&&visibleCountry(g.country)&&(!props.visibleBranches||props.visibleBranches.includes(g.branch)));
+    const shownGroups=o.groups.filter(g=>g.status!=='destroyed'&&g.personnel>0&&visibleCountry(g.country)&&(!props.visibleBranches||props.visibleBranches.includes(g.branch)));
+    // Divisions : un seul pion par pile (même zone, même pays, même mouvement, même armée).
+    const stacks=new Map<number,Force[]>(),stackKeys=new Map<string,Force[]>(),visibleGroups:Force[]=[];
+    for(const g of shownGroups){
+      if((g.branch!=='infantry'&&g.branch!=='armor')||!g.zone_id){visibleGroups.push(g);continue;}
+      const key=`${g.country}:${g.zone_id}:${g.route?.[0]??''}:${g.attack_zone??''}:${g.army??''}`;
+      let list=stackKeys.get(key);if(!list){stackKeys.set(key,list=[]);visibleGroups.push(g);stacks.set(g.id,list);}list.push(g);
+    }
+    const armyColor=new Map((o.armies||[]).map(a=>[a.id,armyColors[a.color%armyColors.length]] as const));
     const groupsAtPosition=new Map<string,number>();
     for(const g of visibleGroups){
       const key=g.position.join(',');
@@ -538,17 +612,19 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
       return priority(a.id,a.country)-priority(b.id,b.country)||a.id-b.id;
     });
     const markers=orderedGroups.map((g,priority)=>{
-      const feature=add('group',g.id,g.country,g.position,troopCount(g.personnel),symbols[g.branch],g.branch);
-      const selected=props.selectedEntity?.kind==='group'&&props.selectedEntity.id===g.id;
+      const stack=stacks.get(g.id)||[g];const total=stack.reduce((s,v)=>s+v.personnel,0);
+      const feature=add('group',g.id,g.country,g.position,troopCount(total),symbols[g.branch],g.branch);
+      const selected=stack.some(v=>(props.selectedEntity?.kind==='group'&&props.selectedEntity.id===v.id)||!!props.commandGroups?.includes(v.id));
       const own=g.country===props.playerCode;
       const isFiring=firing.has(g.id),isFighting=g.status==='attacking'||g.status==='defending';
       const moving=g.destination&&g.status==='moving';
       const detail=isFiring?'Salve engagée':g.status==='firing'?'Réarmement':moving&&g.attack_target?'Approche de la cible':operationStatus[g.status]||g.status;
       const activityColor=isFiring?'#ffe096':isFighting?'#ffd3a9':g.status==='awaiting_fuel'?'#f9c9a1':'#e0f0ff';
       const stacked=groupsAtPosition.get(g.position.join(','))??1;
-      const count=troopCount(g.personnel);
+      const count=stack.length>1?`${stack.length} div. · ${troopCount(total)}`:troopCount(total);
       const countLabel=(own?'':name(g.country)+' · ')+(stacked>1?`${count} ×${stacked}`:count);
-      feature.properties={...feature.properties,priority,fill:fill(g.country),text_color:own?'#ffffff':enemies.has(g.country)?'#ffc4bd':allies.has(g.country)?'#c6efd6':'#dfe4ea',rim:selected?'#fff':isFiring?'#ffe096':color(g.country),activity_color:activityColor,count_label:countLabel,overview_label:selected?detail:'',detail_label:selected||own&&(isFiring||isFighting)?detail:''};
+      const ringColor=own&&g.army!=null?armyColor.get(g.army):undefined;
+      feature.properties={...feature.properties,selected,stack:stacks.has(g.id)?stack.map(v=>v.id).join(','):'',stack_count:stack.length,stack_personnel:total,priority,fill:fill(g.country),text_color:own?'#ffffff':enemies.has(g.country)?'#ffc4bd':allies.has(g.country)?'#c6efd6':'#dfe4ea',rim:selected?'#fff':isFiring?'#ffe096':ringColor||color(g.country),activity_color:activityColor,count_label:countLabel,overview_label:selected?detail:'',detail_label:selected||own&&(isFiring||isFighting)?detail:''};
       const routeColor=g.attack_target?'#ffc995':g.status==='awaiting_fuel'?'#c8cdd2':own?'#9ed9ff':color(g.country);
       const routeStyle={color:routeColor,selected,group:g.id};
       return {g,feature,routeStyle};
