@@ -1,6 +1,6 @@
 //! Country-wide objectives, distinct city control and automatic advance.
 use std::collections::{HashMap,HashSet};
-use crate::{operations::{Operations,City,Campaign,distance},nation::{Nation,Control}};
+use crate::{operations::{Operations,City,Campaign},nation::{Nation,Control}};
 
 impl City {pub fn controller(&self)->&str{self.controlled_by.as_deref().unwrap_or(&self.country)}}
 
@@ -53,17 +53,6 @@ impl Operations {
         if let Some(v)=n.controls.iter_mut().find(|v|v.region_id==region){v.original=legal;v.owner=actor.into();v.occupied=occupied;}
         else{let name=self.region_weights.iter().find(|r|r.region_id==region).map(|r|r.name.clone()).unwrap_or_else(||format!("Province #{region}"));n.controls.push(Control{region_id:region,name,original:legal,owner:actor.into(),occupied});}
         if let Some(c)=self.campaigns.iter_mut().find(|v|v.id==campaign){if occupied&&!c.occupied.contains(&region){c.occupied.push(region);}else if !occupied{c.occupied.retain(|id|*id!=region);}}
-    }
-
-    pub(crate) fn tick_rural_fronts(&mut self,n:&mut Nation,hour:u64){
-        let groups:Vec<_>=self.groups.iter().filter(|g|g.automatic&&g.personnel>100.&&g.ready_hour<=hour&&g.status!="destroyed"&&["infantry","armor"].contains(&g.branch.as_str())&&g.destination.is_none()&&g.stationed_since.is_some_and(|h|hour.saturating_sub(h)>=24)).cloned().collect();
-        for g in groups{let Some(region)=g.destination_region else{continue;};if self.cities.iter().any(|v|v.region_id==region){continue;}
-            let Some(r)=self.region_weights.iter().find(|r|r.region_id==region).cloned()else{continue;};
-            let owner=n.controls.iter().find(|v|v.region_id==region).map(|v|v.owner.clone()).unwrap_or(r.country.clone());
-            let Some(c)=self.campaigns.iter().find(|c|c.active&&((c.a==g.country&&c.b==owner)||(c.b==g.country&&c.a==owner))).cloned()else{continue;};
-            if self.groups.iter().any(|v|v.country==owner&&v.personnel>100.&&v.status!="destroyed"&&v.ready_hour<=hour&&distance(v.position,g.position)<120.){if let Some(v)=self.groups.iter_mut().find(|v|v.id==g.id){v.stationed_since=Some(hour);}continue;}
-            self.secure_province(n,c.id,region,&g.country,&owner);self.report(hour,Some(c.id),&g.country,format!("{} sécurisée après 24 heures de contrôle territorial sans défense organisée.",r.name));
-        }
     }
 
     pub(crate) fn territorial_score(&self,c:&Campaign,n:&Nation)->f64{

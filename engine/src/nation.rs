@@ -192,6 +192,8 @@ impl Nation {
     pub(crate) fn log(&mut self,hour:u64,kind:&str,text:impl Into<String>) {let id=self.id();self.events.push(Event{id,hour,kind:kind.into(),text:text.into()});if self.events.len()>160 {self.events.remove(0);}}
     pub fn majority(&self)->u32 {self.parties.iter().map(|p|p.seats).sum::<u32>()/2+1}
     pub fn coalition_seats(&self)->u32 {self.parties.iter().filter(|p|p.coalition).map(|p|p.seats).sum()}
+    /// Sous l’Empire l’Assemblée est suspendue : l’exécutif n’a pas besoin de majorité.
+    pub fn has_majority(&self)->bool {self.counterpowers.regime=="empire"||self.coalition_seats()>=self.majority()}
     pub fn submit_bill(&mut self,policy:Policy,economy:&mut Economy,hour:u64)->Result<(), &'static str> {
         if self.institutions.ended()||self.institutions.government!="active"||self.institutions.elections.iter().any(|v|v.status=="campaign"){return Err("Le dépôt ordinaire attend l’investiture. Ouvrez Parlement → Former le gouvernement pour les soutiens, la nomination et les commandes de temps ; un scrutin déjà en cours doit d’abord se terminer.");}
         if self.bills.iter().any(|b|["pending","executive_pending"].contains(&b.status.as_str()))||economy.pending.is_some(){return Err("Un texte attend déjà son vote ou son entrée en vigueur.");}
@@ -307,7 +309,7 @@ impl Nation {
                 if self.wars.len()>=64 {if let Some(i)=self.wars.iter().position(|w|!w.active){self.wars.remove(i);}}
                 self.wars.push(War{target:target.clone(),region_id,region_name:region.label(),started_hour:hour,progress:0.,losses:0.,active:true,status:"active".into()});
                 if let Some(point)=region.center{self.operations.start_campaign(&country.code,&target,region_id,region.label(),point,hour,"national");}
-                if self.institutions.government!="active"||self.coalition_seats()<self.majority(){self.institutions.integrity=(self.institutions.integrity-12.*conflict_weight).max(0.);self.stability=(self.stability-8.*conflict_weight).max(0.);for p in &mut self.parties{if !p.coalition{p.relation=(p.relation-15.*conflict_weight).max(-100.);}}self.log(hour,"political",format!("Guerre décidée sans soutien parlementaire : intégrité −{:.1}, stabilité −{:.1} et opposition renforcée.",12.*conflict_weight,8.*conflict_weight));}
+                if self.institutions.government!="active"||!self.has_majority(){self.institutions.integrity=(self.institutions.integrity-12.*conflict_weight).max(0.);self.stability=(self.stability-8.*conflict_weight).max(0.);for p in &mut self.parties{if !p.coalition{p.relation=(p.relation-15.*conflict_weight).max(-100.);}}self.log(hour,"political",format!("Guerre décidée sans soutien parlementaire : intégrité −{:.1}, stabilité −{:.1} et opposition renforcée.",12.*conflict_weight,8.*conflict_weight));}
                 self.popularity=(self.popularity-8.*conflict_weight).max(0.);self.log(hour,"war",format!("Guerre déclarée. Objectif territorial : {}. Coûts, pertes et perturbations économiques commencent.",region.label()));
             }
             Action::Peace{target}=>{
@@ -346,6 +348,7 @@ impl Nation {
         self.refresh_development(e,hour,dt);
         self.refresh_counterpowers(e,hour,dt);
         self.refresh_alliances(e,hour,dt);
+        let player=e.profile.code.clone();self.purge_annexed_countries(&player,hour);
         self.refresh_society(e,hour,dt);
         self.refresh_military(e,hour,dt);
         self.refresh_grid(e,hour,dt);
@@ -388,7 +391,7 @@ impl Nation {
         let military_people=self.operations.personnel(&e.profile.code);
         let workforce_share=(military_people/self.demography.population.max(1.)).clamp(0.,0.03)*0.6;
         let workforce_revenue_loss=e.gdp()*workforce_share*(e.profile.revenue_ratio/100.).clamp(0.,1.);
-        let deployed=self.operations.groups.iter().filter(|g|g.country==e.profile.code&&g.status!="destroyed"&&g.ready_hour<=hour&&(g.ai_plan.as_ref().and_then(|p|p.campaign).is_some_and(|id|self.operations.campaigns.iter().any(|c|c.id==id&&c.active))||g.attack_target.as_ref().is_some_and(|target|self.operations.fighting(&g.country,&target.country)))).map(|g|g.personnel).sum::<f64>();
+        let deployed=self.operations.groups.iter().filter(|g|g.country==e.profile.code&&g.status!="destroyed"&&g.ready_hour<=hour&&(g.attack_zone.is_some()||self.operations.campaigns.iter().any(|c|c.active&&(c.a==g.country||c.b==g.country)&&c.front_regions.contains(&g.region_id))||g.attack_target.as_ref().is_some_and(|target|self.operations.fighting(&g.country,&target.country)))).map(|g|g.personnel).sum::<f64>();
         self.annual_extra_spending+=workforce_revenue_loss+deployed*0.02;
         self.annual_extra_spending+=self.society.annual_subsidies+self.operations.annexed_spending;
         self.annual_extra_spending+=self.europe.annual_contribution;
@@ -535,7 +538,7 @@ impl Nation {
         self.popularity+=(satisfaction-self.popularity)*(1.-(-1_f64/(24.*45.)).exp());
         let emergency_support=if self.institutions.emergency_until.is_some_and(|h|h>hour){8.}else{0.};
         let peaceful=if fronts==0.&&en.shortage<0.02&&e.unemployment<12.{5.}else{0.};
-        let stability_target=(self.popularity*0.45+self.development.stability_bonus()+(if self.coalition_seats()>=self.majority(){50.}else{20.})+peaceful+emergency_support-war_pressure*5.-self.society.strikes.iter().filter(|s|s.status=="active").count() as f64*3.).clamp(0.,100.);
+        let stability_target=(self.popularity*0.45+self.development.stability_bonus()+(if self.has_majority(){50.}else{20.})+peaceful+emergency_support-war_pressure*5.-self.society.strikes.iter().filter(|s|s.status=="active").count() as f64*3.).clamp(0.,100.);
         self.stability+=(stability_target-self.stability)*(1.-(-1_f64/(24.*60.)).exp());
         if hour%24==0 {
             for r in &mut self.relations {
@@ -551,6 +554,7 @@ impl Nation {
         self.tick_summits(e,code,hour);
         self.refresh_operations(e,hour,dt);
         self.refresh_alliances(e,hour,dt);
+        self.purge_annexed_countries(code,hour);
         self.update_impact(e,hour);
         for note in notes {self.log(hour,"event",note);}
         self.refresh_presidency(e,hour,dt);

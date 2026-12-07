@@ -1,6 +1,6 @@
 import {useState} from 'react';
 import {Landmark,Users,Vote,ScrollText,ChevronRight,Crown,FileText} from 'lucide-react';
-import type {GameSnapshot} from './useGame';
+import {leaderTitle,type GameSnapshot} from './useGame';
 import {countryAlpha2,countryFlag} from './countryFlag';
 import {CharacterPortrait} from './CharacterPortrait';
 import {decimal,hourDate,money} from './economy';
@@ -23,9 +23,14 @@ const regimeOf=(game:GameSnapshot)=>regimeLabels[game.nation?.counterpowers?.reg
 /** Grand drapeau en haut à gauche : ouvre la fiche de notre pays. */
 export function NationEmblem({game,open}:{game:GameSnapshot;open:()=>void}){
   if(!game.country)return null;
-  return <button className="nation-emblem" onClick={open} title="Ouvrir la fiche de notre pays" aria-label={`Fiche de ${nationName(game)}`}>
-    <FlagImage code={game.country.code} width={84}/>
-    <span><strong>{nationName(game)}</strong><small>{regimeOf(game)}</small><small>Popularité {decimal(game.nation?.popularity||0,0)} % · Stabilité {decimal(game.nation?.stability||0,0)} %</small></span>
+  const popularity=game.nation?.popularity||0,stability=game.nation?.stability||0;
+  return <button className="nation-corner" onClick={open} title="Ouvrir la fiche nationale" aria-label={`Fiche nationale de ${nationName(game)}`}>
+    <span className="nation-corner-flag"><FlagImage code={game.country.code} width={150}/><i>Fiche nationale</i></span>
+    <span className="nation-corner-plate"><strong>{nationName(game)}</strong><small>{regimeOf(game)}</small></span>
+    <span className="nation-corner-gauges">
+      <span title={`Popularité ${decimal(popularity,0)} %`}><b style={{width:`${Math.max(0,Math.min(100,popularity))}%`}}/></span>
+      <span title={`Stabilité ${decimal(stability,0)} %`}><b className="stability" style={{width:`${Math.max(0,Math.min(100,stability))}%`}}/></span>
+    </span>
   </button>;
 }
 
@@ -66,9 +71,8 @@ export function NationSheet({game,capital,close,openGovernment,openConstitution,
           <div>
             <span className="eyebrow">CHEF DE L’ÉTAT</span>
             <h3>{cp?.royal_name&&cp.regime!=='republic'?cp.royal_name:leaderName}</h3>
-            <strong>{removed?'Destitué':game.leader?.title||'Président'}</strong>
-            {game.leader?.description&&<p>{game.leader.description}</p>}
-            {game.leader?.fictional&&<small>Personnage fictif</small>}
+            <strong>{removed?'Destitué':leaderTitle(game.leader?.title)}</strong>
+            {game.leader?.description&&!/fictif/i.test(game.leader.description)&&<p>{game.leader.description}</p>}
           </div>
         </section>
         <section className="nation-sheet-government">

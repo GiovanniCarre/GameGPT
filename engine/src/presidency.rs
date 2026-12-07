@@ -53,9 +53,17 @@ fn deadline(topic:&str)->bool {
     if topic.starts_with("enemy-alliance-")||topic.starts_with("tax-reform-"){return true;}
     ["alliance-call-","regional-revolt-","fortnight-war-","state-decision-","meeting-","imotion-","institution-","election-","bill-","vote-","world-war-","operation-peace-","operation-surrender-","peace-result-","operation-war-","eu-vote-","military-strike-result-","military-delivery-","power-complete-","factory-ready-","arms-sale-","summit-"].iter().any(|prefix|topic.starts_with(prefix))||["political-49-3","social-reform","mandate-ended"].contains(&topic)
 }
+/// Seuls les sujets qui demandent une réponse ou changent le cours de la partie deviennent des notifications :
+/// guerres, paix, alliances, votes, élections, crises majeures. Rapports de routine, indicateurs,
+/// bilans de guerre, livraisons et confirmations de nos propres décisions restent silencieux.
+fn essential(topic:&str)->bool {
+    ["alliance-call-","enemy-alliance-","world-war-","rebels-","operation-war-","operation-peace-","operation-surrender-","peace-result-","regional-revolt-","meeting-","summit-","imotion-","institution-result-","election-","bill-","vote-","eu-vote-"].iter().any(|prefix|topic.starts_with(prefix))
+        ||["welcome","war","mandate-ended","sovereign-default","political-49-3","caretaker"].contains(&topic)
+}
 impl Presidency {
     // An open subject is updated instead of issuing a new visitor every hour.
     fn report(&mut self,hour:u64,topic:&str,person:(&str,&str),title:&str,body:String,recommendation:&str,severity:&str,metric:String,target:(&str,&str),cooldown:u64,notes:&mut Vec<String>) {
+        if !essential(topic){return;}
         if let Some(message)=self.inbox.iter_mut().rev().find(|m|family(&m.topic)==family(topic)&&["unread","waiting"].contains(&m.status.as_str())) {
             if let Some(signal)=self.signals.iter_mut().find(|s|s.topic==topic){signal.last_seen=hour;signal.severity=severity.into();}
             else{self.signals.push(Signal{topic:topic.into(),hour,last_seen:hour,severity:severity.into()});}
@@ -135,7 +143,7 @@ impl Presidency {
             "industry"=>format!("{:.1} % de cadence industrielle",n.society.production_rate*100.),"care"=>format!("{:.1} jours d’attente ; accès {:.1} / 100",n.society.waiting_days,n.society.hospital_access),"employment"=>figure(e.unemployment,"% de chômage"),"family_support"=>figure(n.society.birth_target,"‰ de natalité cible"),
             "debt"=>figure(e.debt/e.gdp()*100.,"% du PIB"),
             "budget"|"accounts"|"loans"=>figure(e.accounts(&e.policy).balance/e.gdp()*100.,"% du PIB de solde public"),
-            "justice"=>figure(prison.occupancy,"% d’occupation pénitentiaire"),
+            "justice"=>figure(programs[5][0],"/ 100 de capacité judiciaire"),
             "overview"|"taxes"=>format!("croissance {} ; inflation {}",figure(e.growth,"%"),figure(e.inflation,"%")),
             
             "electricity"|"transition"=>format!("{} produits ; {} non couvert",figure(n.energy.production,"TWh / an"),figure(n.energy.shortage*100.,"%")),
@@ -252,7 +260,7 @@ impl Presidency {
         if n.energy.imports/n.energy.demand.max(0.001)>0.15 {self.report(hour,"energy-imports",("Sacha Doreval","Ministre de l’Écologie"),"Notre électricité dépend des importations",format!("Présidence, les importations couvrent {} de la demande et leur facture entre dans le budget national.",figure(n.energy.imports/n.energy.demand*100.,"%")),"Comparez le coût des importations à un investissement dans le parc de production.","watch",figure(n.energy.imports,"TWh importés / an"),("energy","transition"),168,&mut notes);}
         if n.demography.annual_deaths>n.demography.annual_births {self.report(hour,"births",("Émile Varenne","Ministre des Solidarités"),"Les décès dépassent les naissances",format!("Présidence, notre projection annuelle compte {:.0} naissances et {:.0} décès. Santé, politique familiale et conditions sociales influencent ce solde.",n.demography.annual_births,n.demography.annual_deaths),"Examinez le soutien aux familles et les capacités de soins.","watch",format!("{:.0} habitants / an de solde naturel",n.demography.annual_births-n.demography.annual_deaths),("population","demography"),336,&mut notes);}
         if n.demography.annual_departures>n.demography.annual_arrivals {self.report(hour,"migration",("Adrien Solenne","Ministre de l’Intérieur"),"Le solde migratoire est négatif",format!("Présidence, les départs projetés dépassent les arrivées de {:.0} personnes par an. Emploi, intégration, guerre et pénuries influencent l’attractivité.",n.demography.annual_departures-n.demography.annual_arrivals),"Consultez les quotas et l’intégration, puis les causes économiques des départs.","watch",format!("{:.0} personnes / an",n.demography.annual_arrivals-n.demography.annual_departures),("population","migration"),168,&mut notes);}
-        if n.coalition_seats()<n.majority() {self.report(hour,"majority",cabinet,"Il nous manque une majorité",format!("Présidence, la coalition rassemble {} sièges ; {} sont nécessaires à la majorité. Les projets fiscaux doivent obtenir le vote des partis et une guerre requiert une coalition majoritaire.",n.coalition_seats(),n.majority()),"Rencontrez les chefs de partis et négociez une coalition.","watch",format!("{} / {} sièges",n.coalition_seats(),n.majority()),("politics","parties"),336,&mut notes);}
+        if !n.has_majority() {self.report(hour,"majority",cabinet,"Il nous manque une majorité",format!("Présidence, la coalition rassemble {} sièges ; {} sont nécessaires à la majorité. Les projets fiscaux doivent obtenir le vote des partis et une guerre requiert une coalition majoritaire.",n.coalition_seats(),n.majority()),"Rencontrez les chefs de partis et négociez une coalition.","watch",format!("{} / {} sièges",n.coalition_seats(),n.majority()),("politics","parties"),336,&mut notes);}
         if let Some(bill)=n.bills.iter().rev().find(|b|b.status=="pending") {self.report(hour,&format!("bill-{}",bill.id),cabinet,"Le vote approche au Parlement",format!("Présidence, le projet #{} sera voté dans {} heures. Les relations avec chaque parti et les arbitrages du texte détermineront les soutiens.",bill.id,bill.vote_hour.saturating_sub(hour)),"Suivez les intentions des partis avant le scrutin.","info",format!("Vote dans {} h",bill.vote_hour.saturating_sub(hour)),("politics","votes"),u64::MAX,&mut notes);}
         if let Some(bill)=n.bills.iter().rev().find(|b|["adopted","rejected"].contains(&b.status.as_str())&&hour.saturating_sub(b.vote_hour)<=24) {self.report(hour,&format!("vote-{}",bill.id),cabinet,"Le résultat du vote est arrivé",format!("Présidence, le texte #{} est {} : {} voix pour et {} contre. Un texte adopté entre en vigueur au prochain minuit.",bill.id,if bill.status=="adopted"{"adopté"}else{"rejeté"},bill.yes,bill.no),"Consultez le détail du scrutin et les mesures en vigueur.",if bill.status=="rejected"{"watch"}else{"info"},format!("{} voix pour",bill.yes),("politics","votes"),u64::MAX,&mut notes);}
         if n.popularity<35. {self.report(hour,"popularity",cabinet,"La confiance dans votre mandat recule",format!("Présidence, la popularité est de {}. Emploi, inflation, services publics, pénuries et conflits alimentent cet indicateur.",figure(n.popularity,"%")),"Examinez les indicateurs du mandat et les alertes prioritaires.",if n.popularity<20.{"urgent"}else{"watch"},figure(n.popularity,"% de popularité"),("statistics","indicators"),168,&mut notes);}
@@ -377,6 +385,10 @@ impl Presidency {
         for revolt in n.counterpowers.revolts.iter().filter(|r|r.status=="active"){
             self.report(hour,&format!("regional-revolt-{}",revolt.id),("Maël Saintier","Ministre de l’Intérieur"),"Une révolte mobilise une région",format!("{} : {:.0} participants, intensité {:.0}/100. {}",revolt.name,revolt.participants,revolt.intensity,if revolt.response.is_empty(){"Aucune réponse n’est engagée."}else{"Une intervention est déjà engagée."}),"Ouvrez Population → Révoltes : dialogue, concessions, police ou déploiement de l’armée.","urgent",format!("{:.0}/100",revolt.intensity),("population","revolts"),u64::MAX,&mut notes);
         }
+        for rebels in n.operations.rebels.iter().filter(|r|r.status=="active"){
+            let stake=if rebels.cause=="occupation"{format!("Sans troupes terrestres à moins de 30 km, la province sera perdue dans {} heures.",48u32.saturating_sub(rebels.unopposed_hours))}else{"Tant qu’ils restent libres, stabilité, popularité et légitimité baissent chaque jour.".into()};
+            self.report(hour,&format!("rebels-{}",rebels.id),("Nora Belvaux","Ministre de la Défense"),"Des rebelles prennent les armes",format!("{} : {:.0} combattants armés. {stake}",rebels.name,rebels.fighters),"Ouvrez la carte militaire, sélectionnez une unité terrestre et envoyez-la sur les rebelles.","urgent",format!("{:.0} combattants",rebels.fighters),("defense","forces"),u64::MAX,&mut notes);
+        }
         let mut latest=std::collections::HashSet::new();
         for report in n.operations.reports.iter().rev().filter(|r|r.country==e.profile.code&&r.text.starts_with("Rapport ")&&r.campaign.is_some_and(|id|n.operations.campaigns.iter().any(|c|c.id==id&&c.active))){
             let Some(campaign)=report.campaign else{continue;};
@@ -397,6 +409,7 @@ impl Presidency {
             if message.status=="archived"||message.resolved_hour.is_some(){continue;}
             let clear=match message.topic.as_str() {
                 topic if topic.starts_with("alliance-call-")=>!n.alliances.calls.iter().any(|c|format!("alliance-call-{}",c.id)==topic&&c.status=="awaiting_player"),
+                topic if topic.starts_with("rebels-")=>!n.operations.rebels.iter().any(|r|format!("rebels-{}",r.id)==topic&&r.status=="active"),
                 topic if topic.starts_with("regional-revolt-")=>!n.counterpowers.revolts.iter().any(|r|format!("regional-revolt-{}",r.id)==topic&&r.status=="active"),
                 "sovereign-default"=>!e.credit_blocked,
                 topic if topic.starts_with("operation-war-")=>!n.operations.campaigns.iter().any(|c|format!("operation-war-{}",c.id)==topic&&c.active),
@@ -414,7 +427,7 @@ impl Presidency {
                 "recession"=>e.growth>=0.,"inflation"=>e.inflation<=4.,"prisons"=>self.prisons.occupancy<=105.,"courts"=>programs[5][0]>=80.,
                 "employment"=>e.unemployment<=9.,"electricity"=>n.energy.shortage<=0.01,"energy-imports"=>n.energy.imports/n.energy.demand.max(0.001)<=0.15,
                 "births"=>n.demography.annual_deaths<=n.demography.annual_births,"migration"=>n.demography.annual_departures<=n.demography.annual_arrivals,
-                "majority"=>n.coalition_seats()>=n.majority(),"popularity"=>n.popularity>=35.,"stability"=>n.stability>=40.,
+                "majority"=>n.has_majority(),"popularity"=>n.popularity>=35.,"stability"=>n.stability>=40.,
                 "diplomatic-tension"=>!n.relations.iter().any(|r|r.score()< -45.&&!r.sanctions),"sanctions"=>!n.relations.iter().any(|r|r.sanctions),"war"=>fronts==0,
                 "caretaker"=>n.institutions.government=="active"||n.institutions.ended(),"integrity"=>n.institutions.integrity>=60.,
                 "territory-occupation"=>n.operations.territorial_impacts.iter().find(|v|v.country==e.profile.code).is_none_or(|v|v.occupation<=0.05),"urban-reconstruction"=>n.operations.territorial_impacts.iter().find(|v|v.country==e.profile.code).is_none_or(|v|v.damage<=0.02),

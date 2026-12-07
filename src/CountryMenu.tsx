@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as KeyEvent } from 'react';
 import { ArrowLeft, ArrowUpRight, CalendarDays, Play, Search, Users, Landmark, TrendingUp, Wallet, Briefcase, List, MousePointerClick, ChevronUp } from 'lucide-react';
-import type { GameSnapshot, PlayableCountry } from './useGame';
+import { leaderTitle, type GameSnapshot, type PlayableCountry } from './useGame';
 import { normalized } from './geography';
 import { countryFlag } from './countryFlag';
 import { CharacterPortrait } from './CharacterPortrait';
@@ -92,7 +92,7 @@ export function CountryMenu({ countries, game, busy, error, start, close, home, 
       </div>
       <div className="picker-leader">
         <CharacterPortrait name={briefing?.leader?.name || selected.name} size={44}/>
-        <span><strong>{briefing?.leader?.name || '…'}</strong><small>{briefing?.leader?.title || 'Chef de l’État'} · personnage fictif</small></span>
+        <span><strong>{briefing?.leader?.name || '…'}</strong><small>{leaderTitle(briefing?.leader?.title)}</small></span>
       </div>
       <dl className="picker-stats">
         <div><dt><Users size={14}/> Population</dt><dd>{compact(stats?.population ?? selected.population)}</dd></div>

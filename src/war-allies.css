@@ -1,0 +1,38 @@
+/* Déclaration de guerre : rapport de force et appel aux alliés. */
+.war-allies{display:flex;flex-direction:column;gap:12px;margin:12px 0;padding:14px;border-radius:var(--radius-card);background:var(--color-primary-dark);color:var(--color-surface);font-family:var(--font-body);text-align:left}
+.war-allies h4{margin:0;font-family:var(--font-title);font-size:16px;font-weight:800;color:var(--color-surface)}
+.war-allies small{color:color-mix(in srgb,var(--color-surface) 72%,var(--color-primary))}
+.war-balance,.war-side{display:flex;flex-direction:column;gap:10px;padding:14px;border-radius:var(--radius-card);background:var(--color-primary);border:1px solid color-mix(in srgb,var(--color-primary-secondary) 70%,var(--color-surface))}
+.war-balance-pct{display:flex;justify-content:space-between;font-family:var(--font-title);font-weight:800;font-size:22px}
+.war-balance-pct span:first-child{color:color-mix(in srgb,var(--data-us) 80%,var(--color-surface))}
+.war-balance-pct span:last-child{color:color-mix(in srgb,var(--data-enemy) 80%,var(--color-surface))}
+.war-balance-bar{height:14px;border-radius:7px;overflow:hidden;background:var(--data-enemy)}
+.war-balance-bar i{display:block;height:100%;background:var(--data-us);border-right:3px solid var(--color-primary-dark);transition:width .25s}
+.war-balance-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.war-balance-stats div{display:flex;flex-direction:column;gap:2px;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--color-primary) 85%,var(--color-surface))}
+.war-balance-stats strong{font-family:var(--font-title);font-size:17px;font-weight:800}
+.war-balance-stats .good{color:color-mix(in srgb,var(--data-ally) 85%,var(--color-surface))}
+.war-balance-stats .mid{color:var(--data-mid)}
+.war-balance-stats .bad{color:color-mix(in srgb,var(--data-enemy) 80%,var(--color-surface))}
+.war-sides{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-start}
+.war-side{flex:1 1 280px;min-width:0}
+.war-side.us{border-top:4px solid var(--data-us)}
+.war-side.them{border-top:4px solid var(--data-enemy)}
+.war-side header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+.war-side header>div{display:flex;flex-direction:column}
+.war-allies .war-side button{min-height:36px;padding:0 12px;border-radius:var(--radius-control);border:1px solid var(--color-accent);background:var(--color-accent);color:var(--color-primary);font:700 13px var(--font-body);cursor:pointer}
+.war-allies .war-side button:disabled,.war-allies .war-side button.on{background:transparent;color:color-mix(in srgb,var(--data-ally) 85%,var(--color-surface));border-color:var(--data-ally);cursor:default}
+.war-allies .war-side button.on{cursor:pointer}
+.war-ally-row{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 10px;border-radius:8px;background:color-mix(in srgb,var(--color-primary) 90%,var(--color-surface));border:1px solid transparent}
+.war-ally-row.lead{background:color-mix(in srgb,var(--color-primary) 80%,var(--color-surface))}
+.war-ally-row.called{border-color:var(--data-ally)}
+.war-ally-row .flag-image{width:40px;height:27px;object-fit:cover;border-radius:3px;box-shadow:0 0 0 1px color-mix(in srgb,var(--color-surface) 20%,transparent)}
+.war-ally-info{display:flex;flex-direction:column;gap:5px;min-width:0}
+.war-ally-info>div:first-child{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:14px}
+.war-ally-info strong span{font-weight:500;color:color-mix(in srgb,var(--color-surface) 72%,var(--color-primary))}
+.war-ally-bar{height:7px;border-radius:4px;background:var(--color-primary-dark)}
+.war-ally-bar i{display:block;height:100%;border-radius:4px;background:var(--data-ally)}
+.war-ally-row.us.lead .war-ally-bar i{background:var(--data-us)}
+.war-ally-row.them .war-ally-bar i{background:var(--data-enemy)}
+.war-empty{margin:0;font-size:13px;color:color-mix(in srgb,var(--color-surface) 72%,var(--color-primary))}
+.country-action-dialog:has(.war-allies){width:min(920px,94vw)}

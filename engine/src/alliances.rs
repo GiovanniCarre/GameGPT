@@ -91,3 +91,39 @@ impl Alliances {
     pub fn valid(&self)->bool{self.calls.len()<=100}
 }
 impl Nation{pub fn refresh_alliances(&mut self,e:&mut Economy,hour:u64,dt:f64){let mut state=std::mem::take(&mut self.alliances);let notes=state.tick(self,e,hour,dt);self.alliances=state;for note in notes{self.log(hour,"alliance",note);}}}
+impl Nation{
+    /// Un pays qui n’a plus aucune province en propre disparaît du monde : relations,
+    /// alliances, pactes, sommets, gouvernements IA, guerres, armées et Union européenne.
+    /// Le pays du joueur n’est jamais retiré ici.
+    pub fn purge_annexed_countries(&mut self,player:&str,hour:u64){
+        if self.operations.region_weights.is_empty(){return;}
+        let gone:Vec<(String,String)>=self.relations.iter().filter(|r|r.code!=player&&!country_exists(self,&r.code)).map(|r|(r.code.clone(),r.name.clone())).collect();
+        for (code,name) in gone{
+            let involved=|a:&str,b:&str|a==code||b==code;
+            self.relations.retain(|r|r.code!=code);
+            self.meetings.retain(|m|m.target!=code);
+            self.offers.retain(|o|o.target!=code);
+            for w in self.wars.iter_mut().filter(|w|w.active&&w.target==code){w.active=false;w.status="ceasefire".into();}
+            self.world.governments.retain(|g|g.code!=code);
+            self.world.pairs.retain(|p|!involved(&p.a,&p.b));
+            for w in self.world.wars.iter_mut().filter(|w|w.active&&involved(&w.attacker,&w.defender)){w.active=false;w.ended_hour=Some(hour);w.status="ceasefire".into();}
+            self.diplomacy.pacts.retain(|p|!involved(&p.a,&p.b));
+            self.diplomacy.pledges.retain(|p|!involved(&p.from,&p.to));
+            for s in &mut self.diplomacy.summits{s.participants.retain(|c|*c!=code);}
+            for c in self.alliances.calls.iter_mut().filter(|c|["pending","awaiting_player"].contains(&c.status.as_str())&&involved(&c.requester,&c.ally)){c.status="cancelled".into();c.reason="Un pays de l’appel a été entièrement annexé".into();}
+            self.europe.members.retain(|m|m.code!=code);
+            self.europe.common_sanctions.retain(|c|*c!=code);
+            let ops=&mut self.operations;
+            for c in ops.campaigns.iter_mut().filter(|c|c.active&&involved(&c.a,&c.b)){c.active=false;c.ended_hour=Some(hour);c.status="peace".into();}
+            let ended:Vec<u64>=ops.campaigns.iter().filter(|c|c.ended_hour==Some(hour)&&involved(&c.a,&c.b)).map(|c|c.id).collect();
+            for b in ops.battles.iter_mut().filter(|b|b.status=="active"&&ended.contains(&b.campaign)){b.status="ended".into();b.ended_hour=Some(hour);b.updated_hour=hour;}
+            for g in ops.groups.iter_mut().filter(|g|g.country==code&&g.status!="destroyed"){g.status="destroyed".into();g.personnel=0.;g.equipment=0.;g.destination=None;g.destination_region=None;g.attack_target=None;}
+            for m in ops.missions.iter_mut().filter(|m|m.status=="pending"&&involved(&m.actor,&m.target_country)){m.status="cancelled".into();}
+            for t in ops.treaties.iter_mut().filter(|t|["pending","awaiting_player"].contains(&t.status.as_str())&&involved(&t.a,&t.b)){t.status="cancelled".into();}
+            ops.vassals.retain(|(v,o)|!involved(v,o));
+            ops.ai_countries.retain(|s|s.country!=code);
+            ops.mapped_countries.remove(&code);
+            self.log(hour,"war",format!("{name} a perdu l’intégralité de son territoire : le pays disparaît des relations, des alliances et des instances internationales."));
+        }
+    }
+}
