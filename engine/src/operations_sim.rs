@@ -76,6 +76,8 @@ impl Operations{
         // Combats de zone, récupération hors combat, puis nouvelle ligne de front.
         let engaged=self.province_battles(n,e,&control,hour);
         self.recover_divisions(&engaged,hour);
+        // Résistance des provinces occupées, rebelles et divisions envoyées contre eux.
+        self.tick_insurgency(n,e,hour);
         let control=self.controllers(n);self.update_fronts(&control);
         for i in 0..self.campaigns.len(){let c=self.campaigns[i].clone();if !c.active{continue;}
             let territorial=self.territorial_score(&c,n);self.campaigns[i].score=territorial;

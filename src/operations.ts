@@ -6,7 +6,7 @@ export type WarBriefing={campaign:number;a:string;b:string;from_hour:number;to_h
 export type MilitaryEntity={kind:'base'|'group'|'city';id:number};
 export type TacticalOrder={entity?:MilitaryEntity;placeId?:number;region:number;zone?:number;position:Point};
 /** Armée du joueur : divisions regroupées, éventuellement affectées à la frontière avec un pays. */
-export type Army={id:number;country:string;name:string;front?:string|null;color:number};
+export type Army={id:number;country:string;name:string;front?:string|null;color:number;offensive?:boolean};
 export type Base={id:number;country:string;name:string;region_id:number;position:Point;health:number;ready_hour:number};
 export type CommandPlan={mission:string;reason:string;campaign:number|null;city:number|null;position:Point;region:number|null;decided_hour:number;review_hour:number};
 export type Force={region_id?:number;route?:number[];progress?:number;attack_zone?:number|null;zone_id?:number;destination_zone?:number|null;army?:number|null;id:number;country:string;name:string;branch:string;personnel:number;nominal:number;equipment:number;position:Point;destination:Point|null;destination_region:number|null;base_id:number;automatic:boolean;ready_hour:number;cooldown:number;status:string;attack_target?:{id:number;kind:string}|null;movement_history?:{hour:number;position:Point}[];organization?:number;ai_plan?:CommandPlan|null};
@@ -24,7 +24,7 @@ export type RegionalImpact={region_id:number;country:string;name:string;devastat
 /** Résistance d’une province occupée par le joueur (0 à 100) et garnison terrestre à moins de 40 km. */
 export type Insurgency={region_id:number;name:string;original:string;resistance:number;garrison:number;since:number};
 /** Groupe rebelle : cause « occupation » (province conquise) ou « revolt » (révolte intérieure). */
-export type Rebels={id:number;region_id:number;name:string;cause:'occupation'|'revolt';homeland:string;position:Point;fighters:number;nominal:number;status:'active'|'destroyed'|'victorious'|'disbanded';started_hour:number;ended_hour:number|null;unopposed_hours:number;revolt:number|null;losses:number;inflicted:number};
+export type Rebels={id:number;region_id:number;name:string;cause:'occupation'|'revolt';homeland:string;position:Point;fighters:number;nominal:number;status:'active'|'destroyed'|'victorious'|'disbanded';started_hour:number;ended_hour:number|null;unopposed_hours:number;revolt:number|null;losses:number;inflicted:number;zone?:number;assigned?:number[]};
 export type Operations={regional_impacts?:RegionalImpact[];zone_control?:Record<string,string>;armies?:Army[];insurgencies?:Insurgency[];rebels?:Rebels[];force_plan?:ForcePlan;force_plan_view?:ForcePlanView;personnel_bounds?:{min:number;max:number};factories?:Factory[];arms_sales?:{id:number;target:string;resource:string;quantity:number;unit_price:number;answer_hour:number;status:string;reason:string}[];territorial_impacts?:{country:string;occupation:number;damage:number;unavailable_population:number;unavailable_output:number}[];initialized:boolean;bases:Base[];groups:Force[];cities:MilitaryCity[];arsenals:{country:string;missiles:number;interceptors:number}[];campaigns:Campaign[];missions:StrikeMission[];battles?:CityBattle[];reports:{id:number;hour:number;campaign:number|null;country:string;text:string;briefing?:WarBriefing|null}[];treaties:Treaty[];finances:{country:string;status:string;distressed_days:number;defaults:number;penalty_until:number}[];vassals:[string,string][];annual_cost:number};
 export type OperationDecision=
  |{kind:'force_objectives';personnel:number;targets:{kind:string;quantity:number}[]}
@@ -51,7 +51,8 @@ export type OperationDecision=
  |{kind:'join_army';army:number;groups:number[]}
  |{kind:'disband_army';army:number}
  |{kind:'assign_army';army:number;country:string|null}
- |{kind:'move_army';army:number;zone:number};
+ |{kind:'move_army';army:number;zone:number}
+ |{kind:'army_offensive';army:number;enabled:boolean};
 export const branches:Record<string,string>={infantry:'Soldats',armor:'Chars',air:'Avions',navy:'Navires',missile:'Lance-missiles',anti_missile:'Antimissiles'};
 export const symbols:Record<string,string>={infantry:'●',armor:'▣',air:'✈',navy:'⚓',missile:'◆',anti_missile:'⊕'};
 export const movementSpeed:Record<string,number>={infantry:5,armor:7,air:180,navy:15,missile:3,anti_missile:3};

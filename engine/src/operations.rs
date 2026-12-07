@@ -71,7 +71,7 @@ pub struct Operations{pub force_plan:crate::force_plan::ForcePlan,pub initialize
 #[derive(Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
 pub enum Decision{ForceObjectives{personnel:u32,targets:Vec<crate::force_plan::ForceTarget>},SetPersonnel{personnel:u32},RestoreOrganization,ResumeOffensives,Industry{decision:crate::war_economy::IndustryDecision},BuildBase{region_id:u32,name:String},Recruit{base:u64,branch:String,personnel:u32},BuyMissiles{resource:String,quantity:u32},Move{group:u64,region_id:u32,position:Option<Point>},Sail{group:u64,position:Point},Automatic{group:u64,enabled:bool},Bombard{group:u64,target_kind:String,target_id:u64,quantity:u32},Attack{group:u64,target_kind:String,target_id:u64,quantity:u32},Stop{group:u64},Peace{target:String,terms:String,region_ids:Vec<u32>,amount:f64},InspectCity{place_id:u64},Surrender{target:String},ReplyTreaty{id:u64,accept:bool},Restructure,
-    MoveDivision{group:u64,zone:u32},CreateArmy{groups:Vec<u64>,#[serde(default)]name:Option<String>},JoinArmy{army:u64,groups:Vec<u64>},DisbandArmy{army:u64},AssignArmy{army:u64,country:Option<String>},MoveArmy{army:u64,zone:u32}}
+    MoveDivision{group:u64,zone:u32},CreateArmy{groups:Vec<u64>,#[serde(default)]name:Option<String>},JoinArmy{army:u64,groups:Vec<u64>},DisbandArmy{army:u64},AssignArmy{army:u64,country:Option<String>},MoveArmy{army:u64,zone:u32},ArmyOffensive{army:u64,enabled:bool}}
 pub fn branch_label(branch:&str)->&str{match branch{"infantry"=>"Soldats","armor"=>"Blindés","air"=>"Aviation","navy"=>"Flotte","missile"=>"Lance-missiles",_=>"Défense antimissile"}}
 impl Operations{
     pub(crate) fn id(&mut self)->u64{let id=self.next_id.max(1);self.next_id=id+1;id}
@@ -194,6 +194,7 @@ impl Operations{
             Decision::DisbandArmy{army}=>self.disband_army(&code,army),
             Decision::AssignArmy{army,country}=>self.assign_army(n,e,&code,army,country,hour),
             Decision::MoveArmy{army,zone}=>self.move_army(n,&code,army,zone,hour),
+            Decision::ArmyOffensive{army,enabled}=>self.army_offensive(n,e,&code,army,enabled,hour),
         }
     }
     pub(crate) fn claims_for(&self,n:&Nation,target:&str,ids:&[u32])->Vec<Claim>{

@@ -1,17 +1,37 @@
-/* Barre des armées, en bas de la vue Militaire. */
-.army-bar{position:absolute;z-index:22;left:50%;bottom:44px;transform:translateX(-50%);display:flex;align-items:stretch;gap:6px;max-width:min(1100px,calc(100vw - 420px));overflow-x:auto;padding:6px;background:color-mix(in srgb, var(--color-primary-dark) 88%, transparent);border:1px solid color-mix(in srgb, var(--color-surface) 12%, transparent);border-radius:8px;box-shadow:0 8px 24px color-mix(in srgb, var(--color-primary-dark) 40%, transparent);scrollbar-width:thin}
+/* Armées, en bas de la vue Militaire : barre d’actions de l’armée choisie, puis liste des armées. */
+.army-dock{position:absolute;z-index:22;left:50%;bottom:44px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:6px;max-width:min(1100px,calc(100vw - 420px))}
+.army-bar,.army-actions{display:flex;align-items:stretch;gap:6px;padding:6px;background:color-mix(in srgb, var(--color-primary-dark) 88%, transparent);border:1px solid color-mix(in srgb, var(--color-surface) 12%, transparent);border-radius:8px;box-shadow:0 8px 24px color-mix(in srgb, var(--color-primary-dark) 40%, transparent)}
+.army-bar{max-width:100%;overflow-x:auto;scrollbar-width:thin}
 .army-chip{--army:#f2c14e;display:flex;flex:none;border:1px solid color-mix(in srgb, var(--army) 45%, transparent);border-radius:6px;background:color-mix(in srgb, var(--color-surface) 5%, transparent)}
 .army-chip.active{border-color:var(--army);background:color-mix(in srgb, var(--army) 18%, transparent)}
 .army-chip-main{display:flex;align-items:center;gap:8px;padding:6px 10px;background:transparent;border:0;color:var(--color-surface-muted);text-align:left;cursor:pointer}
-.army-chip-main i{display:block;flex:none;width:10px;height:10px;border-radius:50%;background:var(--army);box-shadow:0 0 0 2px color-mix(in srgb, var(--army) 30%, transparent)}
+.army-chip-main i,.army-actions strong i{display:block;flex:none;width:10px;height:10px;border-radius:50%;background:var(--army);box-shadow:0 0 0 2px color-mix(in srgb, var(--army) 30%, transparent)}
 .army-chip-main strong{display:block;font-size:12px;color:var(--color-accent-light)}
 .army-chip-main small{display:block;margin-top:2px;font-size:10px;color:var(--color-border);white-space:nowrap}
 .army-chip-add{flex:none;width:28px;border:0;border-left:1px solid color-mix(in srgb, var(--army) 35%, transparent);background:transparent;color:var(--army);font-size:16px;cursor:pointer}
-.army-new,.army-actions button{flex:none;padding:6px 12px;border:1px solid var(--color-accent);border-radius:6px;background:color-mix(in srgb, var(--color-accent) 20%, transparent);color:var(--color-accent-light);font-size:11px;font-weight:600;white-space:nowrap;cursor:pointer}
-.army-actions{display:flex;align-items:center;gap:6px;padding-left:6px;border-left:1px solid color-mix(in srgb, var(--color-surface) 12%, transparent)}
-.army-actions span,.army-hint{max-width:300px;font-size:10px;line-height:1.4;color:var(--color-border);align-self:center;padding:0 6px}
-.army-bar button:disabled{opacity:.5;cursor:default}
-.army-chip-main:hover,.army-chip-add:hover{background:color-mix(in srgb, var(--color-surface) 8%, transparent)}
-/* Rectangle de sélection (Maj+glisser). */
+.army-new{flex:none;display:flex;align-items:center;justify-content:center;gap:3px;min-width:40px;padding:0 10px;border:1px solid var(--color-accent);border-radius:6px;background:color-mix(in srgb, var(--color-accent) 22%, transparent);color:var(--color-accent-light);font-size:20px;font-weight:700;line-height:1;cursor:pointer}
+.army-new small{font-size:10px;font-weight:600}
+.army-hint,.army-free{max-width:300px;font-size:10px;line-height:1.4;color:var(--color-border);align-self:center;padding:0 6px}
+.army-free{white-space:nowrap;font-style:italic}
+/* Barre d’actions de l’armée sélectionnée. */
+.army-actions{--army:#f2c14e;align-items:center;border-color:color-mix(in srgb, var(--army) 55%, transparent)}
+.army-actions strong{display:flex;align-items:center;gap:7px;padding:0 4px 0 6px;font-size:12px;color:var(--color-accent-light);white-space:nowrap}
+.army-actions>small{font-size:10px;color:var(--color-border);white-space:nowrap;padding-right:4px}
+.army-action{flex:none;padding:6px 12px;border:1px solid var(--color-accent);border-radius:6px;background:color-mix(in srgb, var(--color-accent) 20%, transparent);color:var(--color-accent-light);font-size:11px;font-weight:600;white-space:nowrap;cursor:pointer}
+.army-action.danger{border-color:color-mix(in srgb, #d9645a 70%, transparent);background:color-mix(in srgb, #d9645a 16%, transparent);color:#ffc9c2}
+.army-action.offensive.on{border-color:#ff7a66;background:color-mix(in srgb, #ff7a66 32%, transparent);color:#fff}
+.army-close{flex:none;width:26px;border:0;background:transparent;color:var(--color-border);font-size:16px;cursor:pointer}
+.army-assign{position:relative}
+.army-front-menu{position:absolute;bottom:calc(100% + 8px);left:0;min-width:240px;max-height:320px;overflow-y:auto;padding:4px;background:color-mix(in srgb, var(--color-primary-dark) 96%, transparent);border:1px solid color-mix(in srgb, var(--army) 55%, transparent);border-radius:8px;box-shadow:0 10px 28px color-mix(in srgb, var(--color-primary-dark) 50%, transparent)}
+.army-front-menu header{padding:5px 8px 6px;font-size:10px;letter-spacing:.06em;text-transform:uppercase;color:var(--color-border)}
+.army-front-menu button{display:flex;align-items:center;gap:8px;width:100%;padding:6px 8px;border:0;border-radius:5px;background:transparent;color:var(--color-surface-muted);font-size:12px;text-align:left;cursor:pointer}
+.army-front-menu button:hover,.army-front-menu button:focus-visible{background:color-mix(in srgb, var(--army) 22%, transparent)}
+.army-front-menu button.active{outline:1px solid var(--army)}
+.army-front-menu em{margin-left:auto;font-style:normal;font-size:10px;color:#ff9b8f}
+.army-front-menu .army-front-none{margin-top:4px;border-top:1px solid color-mix(in srgb, var(--color-surface) 12%, transparent);border-radius:0 0 5px 5px;color:var(--color-border)}
+.army-front-menu p{margin:0;padding:6px 8px;font-size:11px;color:var(--color-border)}
+.army-dock button:disabled{opacity:.5;cursor:default}
+.army-chip-main:hover,.army-chip-add:hover,.army-close:hover{background:color-mix(in srgb, var(--color-surface) 8%, transparent)}
+/* Rectangle de sélection (glisser au clic gauche). */
 .map-select-box{position:absolute;z-index:5;pointer-events:none;border:1.5px dashed #ffe5a8;background:rgba(255,229,168,.12);border-radius:2px}
-@media(max-width:850px){.army-bar{bottom:104px;max-width:calc(100vw - 20px)}}
+@media(max-width:850px){.army-dock{bottom:104px;max-width:calc(100vw - 20px)}}
