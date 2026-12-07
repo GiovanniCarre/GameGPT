@@ -90,3 +90,5 @@
 .save-action.danger:hover:not(:disabled),.save-action.confirm{color:var(--data-bad);border-color:var(--data-bad);background:color-mix(in srgb,var(--data-bad) 12%,transparent)}
 .save-open:disabled,.save-action:disabled{opacity:.5;cursor:wait}
 .launch-error{margin:0;padding:9px 12px;border-radius:var(--radius-control);font-size:12px;line-height:1.5;color:var(--color-surface);background:color-mix(in srgb,var(--data-bad) 35%,transparent);border:1px solid var(--data-bad)}
+.save-list li.outdated .save-open{opacity:.5;cursor:not-allowed;filter:grayscale(.8)}
+.save-list li.outdated .save-open:hover{transform:none}

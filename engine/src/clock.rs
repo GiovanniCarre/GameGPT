@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 use std::time::Duration as WallDuration;
 
 pub const SPEEDS: [u32; 4] = [1, 6, 24, 168];
+/// Version de la carte (provinces et villes) avec laquelle une partie a été créée.
+/// Les identifiants de province changent d’une carte à l’autre : une partie d’une autre carte est refusée.
+pub const MAP_VERSION: u32 = 2;
 #[derive(Clone, Serialize, Deserialize, Default)]
 pub struct Country {
     pub code: String,
@@ -25,6 +28,8 @@ pub struct Game {
     pub economy: Option<Economy>,
     #[serde(default)]
     pub nation: Option<Nation>,
+    #[serde(default)]
+    pub map_version: u32,
 }
 impl Default for Game {
     fn default() -> Self {
@@ -37,6 +42,7 @@ impl Default for Game {
             revision: 0,
             economy: None,
             nation: None,
+            map_version: MAP_VERSION,
         }
     }
 }

@@ -21,7 +21,14 @@ export type FocusOptions = { padding?: { top: number; bottom: number; left: numb
 export type WorldMapHandle = { focus: (place: Place, options?: FocusOptions) => void; world: () => void; zoom: (delta: number) => void; flyTo: (point: [number, number], zoom?: number) => void };
 type Props = { data: AtlasData; mode: MapMode; level: Kind; regionsVisible: boolean; citiesVisible: boolean; selected: Place | null; playerCode: string | null; onSelect: (place: Place) => void; onInspectCountry: (place: Place,point?:{x:number;y:number}) => void; onView: (view: { lat: number; lng: number; zoom: number }) => void; onReady: () => void; onDetailStatus: (value: string) => void;operations?:Operations;selectedEntity?:MilitaryEntity|null;commandGroup?:number|null;visibleBranches?:string[];foreignForces?:boolean;running?:boolean;onEntitySelect?:(entity:MilitaryEntity)=>void;onTacticalOrder?:(order:TacticalOrder)=>void;onDeselect?:()=>void;revolts?:import('./statecraft').Revolt[];allies?:string[];onRevoltInspect?:()=>void;onWarInspect?:(campaign:number)=>void;picking?:boolean;playable?:string[] };
 // Teintes sourdes mais nettement distinctes : deux pays voisins se lisent comme deux propriétaires.
-const palette = ['#7fa28c', '#a9b479', '#7f9fb8', '#c3a274', '#b38a8a', '#9a8fb5', '#6fa7a5', '#c9b88a', '#8b9a6b', '#b7957a'];
+// Carte d’état-major : pastels mats pour les pays, encre sombre pour les traits et les noms.
+const palette = ['#c9cfa6', '#b9c9ae', '#d8c6a2', '#c8b8a6', '#adc2c6', '#cdbfcf', '#dccfac', '#b7c59f', '#cdb59c', '#bdcbd7'];
+const OCEAN = '#0e2131', INK = '#2c2b25', PAPER = '#f1ead6';
+// Quadrillage tous les 15° : repère discret façon carte militaire.
+const graticule = { type: 'FeatureCollection', features: [
+  ...Array.from({ length: 25 }, (_, i) => -180 + i * 15).map(lng => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: Array.from({ length: 33 }, (_, k) => [lng, -80 + k * 5]) } })),
+  ...Array.from({ length: 11 }, (_, i) => -75 + i * 15).map(lat => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: Array.from({ length: 73 }, (_, k) => [-180 + k * 5, lat]) } })),
+] } as FeatureCollection;
 const colors = ['match', ['%', ['get', 'id'], palette.length], ...palette.flatMap((c, i) => [i, c]), palette[0]] as unknown as ml.ExpressionSpecification;
 const countryColor=(id:unknown)=>palette[Math.abs(Math.trunc(Number(id)||0))%palette.length];
 const escapeHtml=(value:string)=>value.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
@@ -50,7 +57,7 @@ function compactCountries(regions: FeatureCollection): string[] {
 const troopLayers=['operation-detail','operation-icon','operation-dot'];
 const entityLayers=[...troopLayers,'operation-place-dot','operation-place-icon','operation-label'];
 const strikeLayers=['operation-strike-route','operation-strike-trail','operation-mission-pulse','operation-mission-dot','operation-mission-icon','operation-mission-label'];
-const style: ml.StyleSpecification = { version: 8, projection: { type: 'mercator' }, sources: {}, layers: [{ id: 'ocean', type: 'background', paint: { 'background-color': '#142b3b' } }] };
+const style: ml.StyleSpecification = { version: 8, projection: { type: 'mercator' }, sources: {}, layers: [{ id: 'ocean', type: 'background', paint: { 'background-color': OCEAN } }] };
 function mainBounds(place: Place) {
   if (place.kind !== 'countries' || place.feature.geometry.type !== 'MultiPolygon') return boundsOf(place.feature);
   // Focus the largest land mass; all overseas territories remain highlighted.
@@ -94,12 +101,19 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
     m.on('load', () => {
       registerUnitImages(m);
       m.fitBounds([[-180,-60],[180,84]], { padding: 35, duration: 0 });
-      for (const kind of ['countries','regions','cities'] as Kind[]) m.addSource(kind, { type: 'geojson', data: props.data[kind], promoteId: 'id' });
-      for (const source of ['selection','player','territories','military-fronts','military-units','military-missions','operation-entities','operation-places','operation-routes','operation-missions','city-battles','war-summaries','revolts']) m.addSource(source, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
-      m.addLayer({ id: 'country-fill', type: 'fill', source: 'countries', paint: { 'fill-color': colors, 'fill-opacity': .95 } });
+      // Tuiles calculées jusqu’au zoom 10 seulement, puis agrandies : une carte de stratégie n’a pas besoin
+      // du détail d’une rue, et le zoom comme le déplacement demandent beaucoup moins de calcul.
+      // Léger lissage des tracés (invisible à l’échelle des pays) et marge de tuile réduite.
+      for (const kind of ['countries','regions','cities'] as Kind[]) m.addSource(kind, { type: 'geojson', data: props.data[kind], promoteId: 'id', maxzoom: 10, tolerance: kind === 'cities' ? 0.375 : 0.6, buffer: 64 });
+      for (const source of ['selection','player','territories','military-fronts','military-units','military-missions','operation-entities','operation-places','operation-routes','operation-missions','city-battles','war-summaries','revolts']) m.addSource(source, { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, maxzoom: 12 });
+      m.addSource('graticule', { type: 'geojson', data: graticule });
+      m.addLayer({ id: 'graticule', type: 'line', source: 'graticule', paint: { 'line-color': '#9fc3d6', 'line-opacity': .09, 'line-width': .8 } });
+      // Lueur côtière sous les terres : seul le côté mer reste visible.
+      m.addLayer({ id: 'coast-glow', type: 'line', source: 'countries', paint: { 'line-color': '#5d8ea6', 'line-opacity': .35, 'line-blur': 6, 'line-width': ['interpolate',['linear'],['zoom'],1,5,6,14] } });
+      m.addLayer({ id: 'country-fill', type: 'fill', source: 'countries', paint: { 'fill-color': colors, 'fill-opacity': .97 } });
       m.addLayer({ id: 'region-fill', type: 'fill', source: 'regions', paint: { 'fill-color': colors, 'fill-opacity': 0 } });
-      m.addLayer({ id: 'region-border', type: 'line', source: 'regions', minzoom: 2, paint: { 'line-color': '#334b50', 'line-opacity': .5, 'line-width': ['interpolate',['linear'],['zoom'],2,.3,7,1], 'line-dasharray': [3,2] } });
-      m.addLayer({ id: 'country-border', type: 'line', source: 'countries', paint: { 'line-color': '#182c32', 'line-width': ['interpolate',['linear'],['zoom'],1,1.25,6,2.4] } });
+      m.addLayer({ id: 'region-border', type: 'line', source: 'regions', minzoom: 2, layout: { 'line-cap': 'round' }, paint: { 'line-color': INK, 'line-opacity': .38, 'line-width': ['interpolate',['linear'],['zoom'],2,.5,7,1.2], 'line-dasharray': [.1,2.2] } });
+      m.addLayer({ id: 'country-border', type: 'line', source: 'countries', layout: { 'line-join': 'round' }, paint: { 'line-color': INK, 'line-width': ['interpolate',['linear'],['zoom'],1,.9,6,2.2] } });
       m.addLayer({ id: 'player-fill', type: 'fill', source: 'player', paint: { 'fill-color': '#ffe0a0', 'fill-opacity': .12 } });
       m.addLayer({ id: 'player-border', type: 'line', source: 'player', paint: { 'line-color': '#dfc181', 'line-width': 2.1 } });
       // Hachures d’occupation : la couleur dessous est celle de l’occupant, les rayures disent « temporaire ».
@@ -114,12 +128,12 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
       m.addLayer({id:'foreign-front-label',type:'symbol',source:'military-fronts',filter:['has','foreign_label'],layout:{visibility:'none','text-field':['get','foreign_label'],'text-font':['Arial'],'text-size':12,'text-max-width':16},paint:{'text-color':'#ffdbb1','text-halo-color':'#302e34','text-halo-width':1.5}});
       m.addLayer({ id: 'selected-fill', type: 'fill', source: 'selection', paint: { 'fill-color': '#d6b66e', 'fill-opacity': .3 } });
       m.addLayer({ id: 'selected-border', type: 'line', source: 'selection', paint: { 'line-color': '#ffdc8d', 'line-width': 2.5 } });
-      m.addLayer({ id: 'country-label', type: 'symbol', source: 'countries', maxzoom: 5, layout: { 'text-field': ['coalesce',['get','NAME_FR'],['get','ADMIN']], 'text-font': ['Arial'], 'text-size': ['interpolate',['linear'],['zoom'],1,10,4,15], 'text-max-width': 8 }, paint: { 'text-color': '#f3f2db', 'text-halo-color': '#33484d', 'text-halo-width': 1.4 } });
-      m.addLayer({ id: 'region-label', type: 'symbol', source: 'regions', minzoom: 3.5, maxzoom: 12, layout: { 'text-field': ['coalesce',['get','name_fr'],['get','name']], 'text-font': ['Arial'], 'text-size': 11, 'text-transform': 'uppercase', 'text-letter-spacing': .05 }, paint: { 'text-color': '#e9edd6', 'text-halo-color': '#435754', 'text-halo-width': 1.4 } });
+      m.addLayer({ id: 'country-label', type: 'symbol', source: 'countries', maxzoom: 5, layout: { 'text-field': ['coalesce',['get','NAME_FR'],['get','ADMIN']], 'text-font': ['Arial'], 'text-size': ['interpolate',['linear'],['zoom'],1,9,4,15], 'text-max-width': 9, 'text-transform': 'uppercase', 'text-letter-spacing': .22 }, paint: { 'text-color': INK, 'text-halo-color': PAPER, 'text-halo-width': 1.3, 'text-opacity': .85 } });
+      m.addLayer({ id: 'region-label', type: 'symbol', source: 'regions', minzoom: 3.5, maxzoom: 12, layout: { 'text-field': ['coalesce',['get','name_fr'],['get','name']], 'text-font': ['Arial'], 'text-size': 10, 'text-transform': 'uppercase', 'text-letter-spacing': .12 }, paint: { 'text-color': '#4a483d', 'text-halo-color': PAPER, 'text-halo-width': 1.1 } });
       m.addLayer({id:'territory-label',type:'symbol',source:'territories',minzoom:3.5,layout:{'text-field':['get','control_label'],'text-font':['Arial'],'text-size':11,'text-max-width':14},paint:{'text-color':'#ffffff','text-halo-color':'#142b3b','text-halo-width':1.6}});
       const cityFilter: ml.FilterSpecification = ['any',['==',['get','REGION_RANK'],1],['all',['==',['get','FEATURECLA'],'Admin-0 capital'],['==',['get','REGION_ID'],null]]] as ml.FilterSpecification;
-      m.addLayer({ id: 'city-dot', type: 'circle', source: 'cities', filter: cityFilter, paint: { 'circle-radius': ['case',['==',['get','FEATURECLA'],'Admin-0 capital'],4,3], 'circle-color': '#f2f4dc', 'circle-stroke-color': '#203b43', 'circle-stroke-width': 1.2 } });
-      m.addLayer({ id: 'city-label', type: 'symbol', source: 'cities', minzoom: 4.5, filter: cityFilter, layout: { 'text-field': ['get','NAME'], 'text-font': ['Arial'], 'text-size': 12, 'text-anchor': 'top', 'text-offset': [0,.7] }, paint: { 'text-color': '#f5f5dd', 'text-halo-color': '#334b4d', 'text-halo-width': 1.5 } });
+      m.addLayer({ id: 'city-dot', type: 'circle', source: 'cities', filter: cityFilter, paint: { 'circle-radius': ['case',['==',['get','FEATURECLA'],'Admin-0 capital'],4.5,3], 'circle-color': ['case',['==',['get','FEATURECLA'],'Admin-0 capital'],'#9e2b25',INK], 'circle-stroke-color': PAPER, 'circle-stroke-width': ['case',['==',['get','FEATURECLA'],'Admin-0 capital'],2,1.3] } });
+      m.addLayer({ id: 'city-label', type: 'symbol', source: 'cities', minzoom: 4.5, filter: cityFilter, layout: { 'text-field': ['get','NAME'], 'text-font': ['Arial'], 'text-size': 12, 'text-anchor': 'top', 'text-offset': [0,.7] }, paint: { 'text-color': INK, 'text-halo-color': PAPER, 'text-halo-width': 1.4 } });
       m.addLayer({ id: 'selected-point', type: 'circle', source: 'selection', filter: ['==',['geometry-type'],'Point'], paint: { 'circle-radius': 8, 'circle-color': '#ffdc8d', 'circle-opacity': .8, 'circle-stroke-width': 2, 'circle-stroke-color': '#fff' } });
       m.addLayer({id:'military-unit-dot',type:'circle',source:'military-units',layout:{visibility:'none'},paint:{'circle-radius':['interpolate',['linear'],['get','count'],1,17,20,20],'circle-color':['case',['>', ['get','moving'],0],'#d69963','#dedfa4'],'circle-stroke-color':'#384947','circle-stroke-width':2}});
       m.addLayer({id:'military-unit-label',type:'symbol',source:'military-units',layout:{visibility:'none','text-field':['get','label'],'text-font':['Arial'],'text-size':11,'text-anchor':'top','text-offset':[0,2.0]},paint:{'text-color':'#fff3cb','text-halo-color':'#283d43','text-halo-width':1.5}});
@@ -345,10 +359,12 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
     for(const id of ['war-summary-marker','war-summary-dot'])show(id,!!props.operations?.initialized&&(props.mode==='military'||props.mode==='diplomatic'));
     for(const id of ['city-battle-dot','city-battle-progress','city-battle-label'])show(id,props.mode==='military'&&!!props.operations?.initialized);
     remote.current.forEach(id => show(id, detailed));
-    m.setPaintProperty('ocean','background-color', detailed ? '#e8ede2' : '#142b3b');
-    m.setPaintProperty('country-fill','fill-opacity', detailed ? .12 : .95);
-    m.setPaintProperty('country-border','line-color', props.mode === 'political' ? '#182c32' : '#263b43');
-    m.setPaintProperty('country-border','line-width', expression(props.mode === 'political' ? ['interpolate',['linear'],['zoom'],1,1.25,6,2.4] : ['interpolate',['linear'],['zoom'],1,.6,6,1.8]));
+    m.setPaintProperty('ocean','background-color', detailed ? '#e8ede2' : OCEAN);
+    m.setLayoutProperty('graticule','visibility', detailed ? 'none' : 'visible');
+    m.setLayoutProperty('coast-glow','visibility', detailed ? 'none' : 'visible');
+    m.setPaintProperty('country-fill','fill-opacity', detailed ? .12 : .97);
+    m.setPaintProperty('country-border','line-color', props.mode === 'political' ? INK : '#263b43');
+    m.setPaintProperty('country-border','line-width', expression(props.mode === 'political' ? ['interpolate',['linear'],['zoom'],1,.9,6,2.2] : ['interpolate',['linear'],['zoom'],1,.6,6,1.8]));
     m.setPaintProperty('country-fill','fill-color', props.mode === 'population' ? ['interpolate',['linear'],['get','POP_EST'],0,'#c5d1ba',1e6,'#aac187',1e7,'#d0af6c',1e8,'#c27654',1.5e9,'#803d48'] : colors);
     if(props.mode==='economic'){
       const metric=props.economicMetric||'income';

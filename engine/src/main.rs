@@ -36,7 +36,7 @@ use axum::{
     routing::{get, post},
 };
 use chrono::Datelike;
-use clock::{Clock, Country, Game, SPEEDS};
+use clock::{Clock, Country, Game, MAP_VERSION, SPEEDS};
 use economy::{Economy, Policy, Profile};
 use nation::{Action, Nation, Region, RegionCatalog};
 use serde::Deserialize;
@@ -431,7 +431,7 @@ async fn list_saves(State(state):State<AppState>)->ApiResult{
     // La partie ouverte est décrite depuis la mémoire : elle peut être plus récente que son fichier.
     let disk=all.iter().position(|s|s["id"]==active.as_str()).map(|i|all.remove(i));
     if let Some(mut c)=current{
-        c["id"]=json!(active);c["active"]=json!(true);
+        c["id"]=json!(active);c["active"]=json!(true);c["compatible"]=json!(true);
         c["saved_at"]=disk.map(|d|d["saved_at"].clone()).unwrap_or(Value::Null);
         all.insert(0,c);
     }
@@ -445,8 +445,11 @@ async fn load_save(State(state):State<AppState>,Json(request):Json<SlotRequest>)
     let path=state.slot_path(&request.id);
     if !path.exists(){return Err(error(StatusCode::NOT_FOUND,"Cette sauvegarde n’existe plus."));}
     flush_current(&state).await?;
-    let Some((mut game,migrated))=restore(&path,&state.countries,&state.profiles,&state.regions,&state.cities,&state.aliases)
-        else{return Err(error(StatusCode::CONFLICT,"Cette sauvegarde est illisible ou incompatible avec cette version du jeu."));};
+    let (mut game,migrated)=match restore(&path,&state.countries,&state.profiles,&state.regions,&state.cities,&state.aliases){
+        Ok(found)=>found,
+        Err(RestoreError::OldMap)=>return Err(error(StatusCode::CONFLICT,"Cette partie a été jouée sur l’ancienne carte du monde : elle ne peut plus être ouverte.")),
+        Err(RestoreError::Unreadable)=>return Err(error(StatusCode::CONFLICT,"Cette sauvegarde est illisible ou incompatible avec cette version du jeu.")),
+    };
     if game.country.is_none(){return Err(error(StatusCode::CONFLICT,"Cette sauvegarde ne contient aucune partie."));}
     let name=saves::read_meta(&path).and_then(|m|m["name"].as_str().map(str::to_owned)).unwrap_or_else(||saves::default_name(&game));
     let mut r=state.runtime.lock().unwrap();
@@ -483,13 +486,15 @@ async fn delete_save(State(state):State<AppState>,Json(request):Json<SlotRequest
     saves::delete(&state.slot_path(&request.id)).map_err(|_|error(StatusCode::NOT_FOUND,"Cette sauvegarde n’existe plus."))?;
     list_saves(State(state)).await
 }
-// Lit une sauvegarde, la migre si besoin et la valide. None : fichier illisible ou incompatible.
-fn restore(path:&std::path::Path,countries:&[Country],profiles:&[Profile],regions:&[Region],cities:&Arc<Value>,aliases:&provinces::Aliases)->Option<(Game,bool)>{
+enum RestoreError{Unreadable,OldMap}
+// Lit une sauvegarde, la migre si besoin et la valide.
+fn restore(path:&std::path::Path,countries:&[Country],profiles:&[Profile],regions:&[Region],cities:&Arc<Value>,aliases:&provinces::Aliases)->Result<(Game,bool),RestoreError>{
     let mut migrated=false;
     let mut provinces_migrated=false;
-    match fs::read(&path)
-        .ok()
-        .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
+    let value=fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).ok_or(RestoreError::Unreadable)?;
+    // Une partie de l’ancienne carte désigne des provinces qui n’existent plus.
+    if value["country"].is_object()&&value["map_version"].as_u64()!=Some(MAP_VERSION as u64){return Err(RestoreError::OldMap);}
+    match Some(value)
         .and_then(|mut v| {provinces_migrated=provinces::remap(&mut v,&aliases);serde_json::from_value::<Game>(v).ok()})
     {
         Some(mut restored)
@@ -562,9 +567,9 @@ fn restore(path:&std::path::Path,countries:&[Country],profiles:&[Profile],region
                 nation.update_impact(economy,restored.elapsed_hours);
                 nation.refresh_presidency(economy,restored.elapsed_hours,0.);
             }
-            Some((restored,migrated))
+            Ok((restored,migrated))
         }
-        _ => None,
+        _ => Err(RestoreError::Unreadable),
     }
 }
 #[tokio::main]
@@ -609,8 +614,12 @@ async fn main() {
     let mut migrated = false;
     if path.exists() {
         match restore(&path,&countries,&profiles,&regions,&cities,&region_aliases) {
-            Some((restored,changed)) => {game=restored;migrated=changed;}
-            None => {
+            Ok((restored,changed)) => {game=restored;migrated=changed;}
+            Err(RestoreError::OldMap) => {
+                // Le fichier reste intact : il redeviendra lisible avec une version du jeu utilisant l’ancienne carte.
+                warning = Some("La dernière partie utilise l’ancienne carte du monde et ne peut plus être ouverte. Commencez une nouvelle partie.".into());
+            }
+            Err(RestoreError::Unreadable) => {
                 warning = Some("La sauvegarde n’a pas pu être chargée ; le fichier original est conservé avec l’extension .corrupt.".into());
                 let _ = fs::rename(&path, path.with_extension("corrupt"));
             }

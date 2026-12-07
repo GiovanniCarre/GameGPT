@@ -74,10 +74,10 @@ function SavesPanel({game,back,load}:{game:GameSnapshot|null;back:()=>void;load:
     {failure&&<p className="launch-error" role="alert">{failure}</p>}
     {!saves&&!failure&&<p className="launch-hint">Lecture des sauvegardes…</p>}
     {saves&&!sorted.length&&<p className="launch-hint">Aucune sauvegarde pour l’instant. Chaque nouvelle partie crée la sienne.</p>}
-    <ul className="save-list">{sorted.map(save=><li key={save.id} className={save.active?'active':''}>
-      <button className="save-open" disabled={!!pending} onClick={()=>void run(save.id,()=>load(save.id))}>
+    <ul className="save-list">{sorted.map(save=><li key={save.id} className={save.active?'active':save.compatible===false?'outdated':''}>
+      <button className="save-open" disabled={!!pending||save.compatible===false} title={save.compatible===false?'Partie jouée sur l’ancienne carte du monde : elle ne peut plus être ouverte.':undefined} onClick={()=>void run(save.id,()=>load(save.id))}>
         <span className="save-flag">{countryFlag(save.country?.code||'')||'🌐'}</span>
-        <span className="save-text"><strong>{save.name}</strong><small>{save.country?.name} · {gameDate(save.date)}</small><small>{save.active?'Partie ouverte · ':''}{pending===save.id?'Chargement…':save.saved_at?`Enregistrée ${savedAgo(save.saved_at)}`:'Pas encore enregistrée'}</small></span>
+        <span className="save-text"><strong>{save.name}</strong><small>{save.country?.name} · {gameDate(save.date)}</small><small>{save.active?'Partie ouverte · ':save.compatible===false?'Ancienne carte · ':''}{pending===save.id?'Chargement…':save.saved_at?`Enregistrée ${savedAgo(save.saved_at)}`:'Pas encore enregistrée'}</small></span>
       </button>
       {save.active?<button className="save-action" title="Créer une copie de cette partie" aria-label="Créer une copie" disabled={!!pending} onClick={()=>void run('copy',()=>copySave())}><Copy size={16}/></button>
         :<button className={`save-action danger${confirm===save.id?' confirm':''}`} title={confirm===save.id?'Cliquer encore pour supprimer définitivement':'Supprimer'} aria-label="Supprimer" disabled={!!pending} onClick={()=>confirm===save.id?void run(save.id,()=>deleteSave(save.id)):setConfirm(save.id)}>{confirm===save.id?'Sûr ?':<Trash2 size={16}/>}</button>}
