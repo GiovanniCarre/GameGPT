@@ -32,10 +32,8 @@ fn point_between(a:Point,b:Point,f:f64)->Point{let dx=(b[0]-a[0]+540.).rem_eucli
 
 impl Operations {
     pub(crate) fn battle_power(&self,g:&Group,n:&Nation,e:&Economy)->f64{
-        // Apply the same stock penalties to every country, including the player.
-        let ammunition=self.resource_stock(n,&g.country,"ammunition",&e.profile.code);
-        let supply=(ammunition/10.).clamp(0.,1.);
-        combat_power(g,n,e)*(0.3+0.7*supply)
+        // Plus de munitions ni de carburant : la puissance dépend de l’effectif, du matériel, de l’organisation et du moral.
+        combat_power(g,n,e)
     }
     pub(crate) fn allied(&self,a:&str,b:&str,n:&Nation,e:&Economy)->bool{
         if a==b{return true;}if self.fighting(a,b){return false;}
@@ -48,11 +46,7 @@ impl Operations {
     }
     /// battle_power of every group, indexed like `self.groups`; stocks are read once per country.
     pub(crate) fn group_powers(&self,n:&Nation,e:&Economy)->Vec<f64>{
-        let mut supply=HashMap::<&str,f64>::new();
-        self.groups.iter().map(|g|{
-            let s=*supply.entry(g.country.as_str()).or_insert_with(||(self.resource_stock(n,&g.country,"ammunition",&e.profile.code)/10.).clamp(0.,1.));
-            combat_power(g,n,e)*(0.3+0.7*s)
-        }).collect()
+        self.groups.iter().map(|g|combat_power(g,n,e)).collect()
     }
     /// Snapshot for one AI pass. Valid while positions, strength and readiness are unchanged.
     fn force_index(&self,n:&Nation,e:&Economy,hour:u64)->ForceIndex{

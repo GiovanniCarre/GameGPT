@@ -15,7 +15,7 @@ impl Operations {
             towns.sort_by(|a,b|b["properties"]["POP_MAX"].as_f64().unwrap_or(0.).total_cmp(&a["properties"]["POP_MAX"].as_f64().unwrap_or(0.)));
             let mut counts=HashMap::<u32,u32>::new();
             for f in towns{
-                let p=&f["properties"];let region=p["REGION_ID"].as_u64().unwrap_or(0) as u32;let count=counts.entry(region).or_default();if *count>=4{continue;}*count+=1;
+                let p=&f["properties"];let region=p["REGION_ID"].as_u64().unwrap_or(0) as u32;let count=counts.entry(region).or_default();if *count>=1{continue;}*count+=1;
                 let place_id=p["PLACE_ID"].as_u64().unwrap_or(0);let name=p["NAME"].as_str().unwrap_or("Ville").to_owned();if known.contains(&(region,name.clone()))||self.cities.len()>=15000{continue;}
                 let (Some(x),Some(y))=(f["geometry"]["coordinates"][0].as_f64(),f["geometry"]["coordinates"][1].as_f64())else{continue;};
                 let controlled_by=n.controls.iter().find(|v|v.region_id==region&&v.occupied&&v.owner!=country).map(|v|v.owner.clone());

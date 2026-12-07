@@ -7,6 +7,7 @@ import type {Campaign,CityBattle,Operations,MilitaryEntity,Point,TacticalOrder} 
 import {branches,operationStatus,symbols,troopCount} from './operations';
 import {countryFlag} from './countryFlag';
 import {blocColors} from './blocs';
+import {countryColors,countryPalette,labelPoints} from './mapLayout';
 import {routeGeometry,UnitMotion} from './unitMotion';
 import {StrikeMotion} from './strikeMotion';
 import type { Kind, Place } from './geography';
@@ -20,9 +21,8 @@ export type AtlasData = Record<Kind, FeatureCollection>;
 export type FocusOptions = { padding?: { top: number; bottom: number; left: number; right: number }; duration?: number; maxZoom?: number };
 export type WorldMapHandle = { focus: (place: Place, options?: FocusOptions) => void; world: () => void; zoom: (delta: number) => void; flyTo: (point: [number, number], zoom?: number) => void };
 type Props = { data: AtlasData; mode: MapMode; level: Kind; regionsVisible: boolean; citiesVisible: boolean; selected: Place | null; playerCode: string | null; onSelect: (place: Place) => void; onInspectCountry: (place: Place,point?:{x:number;y:number}) => void; onView: (view: { lat: number; lng: number; zoom: number }) => void; onReady: () => void; onDetailStatus: (value: string) => void;operations?:Operations;selectedEntity?:MilitaryEntity|null;commandGroup?:number|null;visibleBranches?:string[];foreignForces?:boolean;running?:boolean;onEntitySelect?:(entity:MilitaryEntity)=>void;onTacticalOrder?:(order:TacticalOrder)=>void;onDeselect?:()=>void;revolts?:import('./statecraft').Revolt[];allies?:string[];onRevoltInspect?:()=>void;onWarInspect?:(campaign:number)=>void;picking?:boolean;playable?:string[] };
-// Teintes sourdes mais nettement distinctes : deux pays voisins se lisent comme deux propriétaires.
-// Carte d’état-major : pastels mats pour les pays, encre sombre pour les traits et les noms.
-const palette = ['#c9cfa6', '#b9c9ae', '#d8c6a2', '#c8b8a6', '#adc2c6', '#cdbfcf', '#dccfac', '#b7c59f', '#cdb59c', '#bdcbd7'];
+// Carte d’état-major : teintes franches pour les pays (deux voisins jamais de la même couleur), encre sombre pour les traits et les noms.
+const palette = countryPalette;
 const OCEAN = '#0e2131', INK = '#2c2b25', PAPER = '#f1ead6';
 // Quadrillage tous les 15° : repère discret façon carte militaire.
 const graticule = { type: 'FeatureCollection', features: [
@@ -30,7 +30,8 @@ const graticule = { type: 'FeatureCollection', features: [
   ...Array.from({ length: 11 }, (_, i) => -75 + i * 15).map(lat => ({ type: 'Feature', properties: {}, geometry: { type: 'LineString', coordinates: Array.from({ length: 73 }, (_, k) => [-180 + k * 5, lat]) } })),
 ] } as FeatureCollection;
 const colors = ['match', ['%', ['get', 'id'], palette.length], ...palette.flatMap((c, i) => [i, c]), palette[0]] as unknown as ml.ExpressionSpecification;
-const countryColor=(id:unknown)=>palette[Math.abs(Math.trunc(Number(id)||0))%palette.length];
+// Fond de chaque pays selon son code, calculé par coloration des voisins.
+const countryFillOf=(byCode:Map<string,string>)=>byCode.size?(['match',['get','ADM0_A3'],...[...byCode].flat(),palette[0]] as unknown as ml.ExpressionSpecification):colors;
 const escapeHtml=(value:string)=>value.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]!));
 const routeFilter=(hovered:number)=>expression(['all',['==',['get','kind'],'route'],['any',['get','selected'],['==',['get','group'],hovered]]]);
 const destinationFilter=(hovered:number)=>expression(['all',['==',['get','kind'],'destination'],['any',['get','selected'],['==',['get','group'],hovered]]]);
@@ -105,15 +106,19 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
       // du détail d’une rue, et le zoom comme le déplacement demandent beaucoup moins de calcul.
       // Léger lissage des tracés (invisible à l’échelle des pays) et marge de tuile réduite.
       for (const kind of ['countries','regions','cities'] as Kind[]) m.addSource(kind, { type: 'geojson', data: props.data[kind], promoteId: 'id', maxzoom: 10, tolerance: kind === 'cities' ? 0.375 : 0.6, buffer: 64 });
+      // Étiquettes : un seul point par pays ou province, au cœur de sa plus grande terre (jamais répété par île ni par tuile).
+      m.addSource('country-labels', { type: 'geojson', data: labelPoints(props.data.countries), maxzoom: 10 });
+      m.addSource('region-labels', { type: 'geojson', data: labelPoints(props.data.regions), maxzoom: 10 });
       for (const source of ['selection','player','territories','military-fronts','military-units','military-missions','operation-entities','operation-places','operation-routes','operation-missions','city-battles','war-summaries','revolts']) m.addSource(source, { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, maxzoom: 12 });
       m.addSource('graticule', { type: 'geojson', data: graticule });
       m.addLayer({ id: 'graticule', type: 'line', source: 'graticule', paint: { 'line-color': '#9fc3d6', 'line-opacity': .09, 'line-width': .8 } });
       // Lueur côtière sous les terres : seul le côté mer reste visible.
       m.addLayer({ id: 'coast-glow', type: 'line', source: 'countries', paint: { 'line-color': '#5d8ea6', 'line-opacity': .35, 'line-blur': 6, 'line-width': ['interpolate',['linear'],['zoom'],1,5,6,14] } });
-      m.addLayer({ id: 'country-fill', type: 'fill', source: 'countries', paint: { 'fill-color': colors, 'fill-opacity': .97 } });
+      m.addLayer({ id: 'country-fill', type: 'fill', source: 'countries', paint: { 'fill-color': countryFillOf(countryColors(props.data.countries)), 'fill-opacity': .97 } });
       m.addLayer({ id: 'region-fill', type: 'fill', source: 'regions', paint: { 'fill-color': colors, 'fill-opacity': 0 } });
-      m.addLayer({ id: 'region-border', type: 'line', source: 'regions', minzoom: 2, layout: { 'line-cap': 'round' }, paint: { 'line-color': INK, 'line-opacity': .38, 'line-width': ['interpolate',['linear'],['zoom'],2,.5,7,1.2], 'line-dasharray': [.1,2.2] } });
-      m.addLayer({ id: 'country-border', type: 'line', source: 'countries', layout: { 'line-join': 'round' }, paint: { 'line-color': INK, 'line-width': ['interpolate',['linear'],['zoom'],1,.9,6,2.2] } });
+      // Limites de provinces : trait fin et discret ; seules les frontières nationales sont appuyées.
+      m.addLayer({ id: 'region-border', type: 'line', source: 'regions', minzoom: 3, layout: { 'line-join': 'round' }, paint: { 'line-color': INK, 'line-opacity': ['interpolate',['linear'],['zoom'],3,.08,6,.2], 'line-width': ['interpolate',['linear'],['zoom'],3,.3,7,.7] } });
+      m.addLayer({ id: 'country-border', type: 'line', source: 'countries', layout: { 'line-join': 'round' }, paint: { 'line-color': INK, 'line-width': ['interpolate',['linear'],['zoom'],1,1,6,2.4] } });
       m.addLayer({ id: 'player-fill', type: 'fill', source: 'player', paint: { 'fill-color': '#ffe0a0', 'fill-opacity': .12 } });
       m.addLayer({ id: 'player-border', type: 'line', source: 'player', paint: { 'line-color': '#dfc181', 'line-width': 2.1 } });
       // Hachures d’occupation : la couleur dessous est celle de l’occupant, les rayures disent « temporaire ».
@@ -128,8 +133,8 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
       m.addLayer({id:'foreign-front-label',type:'symbol',source:'military-fronts',filter:['has','foreign_label'],layout:{visibility:'none','text-field':['get','foreign_label'],'text-font':['Arial'],'text-size':12,'text-max-width':16},paint:{'text-color':'#ffdbb1','text-halo-color':'#302e34','text-halo-width':1.5}});
       m.addLayer({ id: 'selected-fill', type: 'fill', source: 'selection', paint: { 'fill-color': '#d6b66e', 'fill-opacity': .3 } });
       m.addLayer({ id: 'selected-border', type: 'line', source: 'selection', paint: { 'line-color': '#ffdc8d', 'line-width': 2.5 } });
-      m.addLayer({ id: 'country-label', type: 'symbol', source: 'countries', maxzoom: 5, layout: { 'text-field': ['coalesce',['get','NAME_FR'],['get','ADMIN']], 'text-font': ['Arial'], 'text-size': ['interpolate',['linear'],['zoom'],1,9,4,15], 'text-max-width': 9, 'text-transform': 'uppercase', 'text-letter-spacing': .22 }, paint: { 'text-color': INK, 'text-halo-color': PAPER, 'text-halo-width': 1.3, 'text-opacity': .85 } });
-      m.addLayer({ id: 'region-label', type: 'symbol', source: 'regions', minzoom: 3.5, maxzoom: 12, layout: { 'text-field': ['coalesce',['get','name_fr'],['get','name']], 'text-font': ['Arial'], 'text-size': 10, 'text-transform': 'uppercase', 'text-letter-spacing': .12 }, paint: { 'text-color': '#4a483d', 'text-halo-color': PAPER, 'text-halo-width': 1.1 } });
+      m.addLayer({ id: 'country-label', type: 'symbol', source: 'country-labels', maxzoom: 5, layout: { 'symbol-sort-key': ['-',0,['get','label_area']], 'text-field': ['coalesce',['get','NAME_FR'],['get','ADMIN']], 'text-font': ['Arial'], 'text-size': ['interpolate',['linear'],['zoom'],1,9,4,15], 'text-max-width': 9, 'text-transform': 'uppercase', 'text-letter-spacing': .22, 'text-padding': 3 }, paint: { 'text-color': INK, 'text-halo-color': PAPER, 'text-halo-width': 1.3, 'text-opacity': .85 } });
+      m.addLayer({ id: 'region-label', type: 'symbol', source: 'region-labels', minzoom: 4, maxzoom: 12, layout: { 'symbol-sort-key': ['-',0,['get','label_area']], 'text-field': ['coalesce',['get','name_fr'],['get','name']], 'text-font': ['Arial'], 'text-size': ['interpolate',['linear'],['zoom'],4,9,8,12], 'text-max-width': 8, 'text-transform': 'uppercase', 'text-letter-spacing': .1, 'text-padding': 6 }, paint: { 'text-color': '#4a483d', 'text-halo-color': PAPER, 'text-halo-width': 1.1 } });
       m.addLayer({id:'territory-label',type:'symbol',source:'territories',minzoom:3.5,layout:{'text-field':['get','control_label'],'text-font':['Arial'],'text-size':11,'text-max-width':14},paint:{'text-color':'#ffffff','text-halo-color':'#142b3b','text-halo-width':1.6}});
       const cityFilter: ml.FilterSpecification = ['any',['==',['get','REGION_RANK'],1],['all',['==',['get','FEATURECLA'],'Admin-0 capital'],['==',['get','REGION_ID'],null]]] as ml.FilterSpecification;
       m.addLayer({ id: 'city-dot', type: 'circle', source: 'cities', filter: cityFilter, paint: { 'circle-radius': ['case',['==',['get','FEATURECLA'],'Admin-0 capital'],4.5,3], 'circle-color': ['case',['==',['get','FEATURECLA'],'Admin-0 capital'],'#9e2b25',INK], 'circle-stroke-color': PAPER, 'circle-stroke-width': ['case',['==',['get','FEATURECLA'],'Admin-0 capital'],2,1.3] } });
@@ -222,7 +227,7 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
       hoveredGroup.current=id;
       m.setFilter('operation-route-outline',routeFilter(id));m.setFilter('operation-route',routeFilter(id));m.setFilter('operation-destination',destinationFilter(id));
     };
-    // Fiche au survol : pays, camp et état de l’unité, de la ville ou du siège pointé.
+    // Fiche au survol : pays, camp et état de l’unité, de la ville ou de l’assaut pointé.
     const hoverCard=(point:ml.MapMouseEvent['point']):{html:string;at:Point;group?:number}|undefined=>{
       const p=current.current,o=p.operations;
       if(p.mode!=='military'||!o?.initialized)return;
@@ -233,7 +238,7 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
       const head=(code:string,title:string)=>{const [cls,label]=side(code);return `<header class="${cls}"><span>${countryFlag(code)}</span><div><strong>${escapeHtml(title)}</strong><small>${escapeHtml(country(code))} · ${label}</small></div></header>`;};
       const line=(label:string,value:string)=>`<p><span>${escapeHtml(label)}</span><b>${escapeHtml(value)}</b></p>`;
       const regionName=(id:number|null|undefined)=>{if(id==null)return '';const f=p.data.regions.features.find(r=>Number(r.properties?.id)===id);return f?placeName('regions',f.properties||{}):'';};
-      const siege=(b:CityBattle)=>{const progress=Math.max(0,Math.min(100,Math.round(b.siege_hours/24*100)));return line('Assaillant',`${country(b.attacker)} · ${troopCount(b.attackers)}`)+line('Défenseur',`${country(b.defender)} · ${troopCount(b.defenders)}`)+line('Siège',b.capture_hours==null?'assaut bloqué':`${progress} %`);};
+      const siege=(b:CityBattle)=>{const progress=Math.max(0,Math.min(100,Math.round(b.siege_hours/24*100)));return line('Assaillant',`${country(b.attacker)} · ${troopCount(b.attackers)}`)+line('Défenseur',`${country(b.defender)} · ${troopCount(b.defenders)}`)+line('Prise',b.capture_hours==null?'assaut bloqué':`${progress} %`);};
       const hits=m.queryRenderedFeatures(point,{layers:[...troopLayers,'city-battle-dot','city-battle-progress','operation-place-dot','operation-label']});
       const groupHit=hits.find(f=>f.properties.kind==='group');
       if(groupHit){
@@ -242,7 +247,7 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
         return {group:g.id,at:(groupHit.geometry.type==='Point'?groupHit.geometry.coordinates:g.position) as Point,html:head(g.country,g.name)+line(branches[g.branch]||g.branch,`${troopCount(g.personnel)} militaires`)+(g.branch!=='infantry'?line('Matériel',String(Math.round(g.equipment))):'')+line('État',operationStatus[g.status]||g.status)+(destination?line('Destination',destination):'')};
       }
       const battleHit=hits.find(f=>f.source==='city-battles');
-      if(battleHit){const b=(o.battles||[]).find(v=>v.id===Number(battleHit.properties.id));if(b)return {at:b.position,html:head(b.defender,`Siège de ${b.name}`)+siege(b)};}
+      if(battleHit){const b=(o.battles||[]).find(v=>v.id===Number(battleHit.properties.id));if(b)return {at:b.position,html:head(b.defender,`Assaut sur ${b.name}`)+siege(b)};}
       const placeHit=hits.find(f=>f.properties.kind==='city'||f.properties.kind==='base');
       if(placeHit?.properties.kind==='city'){
         const c=o.cities.find(v=>v.id===Number(placeHit.properties.id));if(!c)return;
@@ -288,7 +293,7 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
     });
     return () => { map.current = null; m.remove(); };
   }, []);
-  useEffect(()=>{const m=map.current;if(!m||!loaded)return;for(const kind of ["countries","regions","cities"] as Kind[])(m.getSource(kind) as ml.GeoJSONSource).setData(props.data[kind]);},[loaded,props.data]);
+  useEffect(()=>{const m=map.current;if(!m||!loaded)return;for(const kind of ["countries","regions","cities"] as Kind[])(m.getSource(kind) as ml.GeoJSONSource).setData(props.data[kind]);(m.getSource('country-labels') as ml.GeoJSONSource).setData(labelPoints(props.data.countries));(m.getSource('region-labels') as ml.GeoJSONSource).setData(labelPoints(props.data.regions));},[loaded,props.data]);
   useEffect(() => {
     const m = map.current; if (!loaded || !m) return;
     (m.getSource('selection') as ml.GeoJSONSource).setData({ type: 'FeatureCollection', features: props.selected ? [props.selected.feature] : [] });
@@ -300,7 +305,7 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
   }, [loaded, props.playerCode, props.data]);
   useEffect(()=>{
     const m=map.current;if(!loaded||!m)return;
-    const features=(props.territorialControls||[]).flatMap(control=>{const feature=props.data.regions.features.find(f=>Number(f.properties?.id)===control.region_id);if(!feature||!control.occupied&&control.owner===feature.properties?.adm0_a3)return [];const owner=props.data.countries.features.find(f=>f.properties?.ADM0_A3===control.owner);const name=owner?placeName('countries',owner.properties||{}):control.owner;return [{...feature,properties:{...feature.properties,occupied:control.occupied,owner_code:control.owner,owner_color:countryColor(owner?.properties?.id),is_player:control.owner===props.playerCode,control_label:control.occupied?`${control.name}\nOccupée par ${name}`:`${control.name}\nAnnexée par ${name}`}}];});
+    const features=(props.territorialControls||[]).flatMap(control=>{const feature=props.data.regions.features.find(f=>Number(f.properties?.id)===control.region_id);if(!feature||!control.occupied&&control.owner===feature.properties?.adm0_a3)return [];const owner=props.data.countries.features.find(f=>f.properties?.ADM0_A3===control.owner);const name=owner?placeName('countries',owner.properties||{}):control.owner;return [{...feature,properties:{...feature.properties,occupied:control.occupied,owner_code:control.owner,owner_color:countryColors(props.data.countries).get(control.owner)||palette[0],is_player:control.owner===props.playerCode,control_label:control.occupied?`${control.name}\nOccupée par ${name}`:`${control.name}\nAnnexée par ${name}`}}];});
     (m.getSource('territories') as ml.GeoJSONSource).setData({type:'FeatureCollection',features});
     const controls=new Map((props.territorialControls||[]).map(c=>[c.region_id,c.occupied?c.original:c.owner]));
     const fullyTransferred=props.data.countries.features.filter(country=>{const code=String(country.properties?.ADM0_A3||'');const regions=props.data.regions.features.filter(r=>r.properties?.adm0_a3===code);return regions.length>0&&regions.every(r=>controls.has(Number(r.properties?.id))&&controls.get(Number(r.properties?.id))!==code);}).map(c=>String(c.properties?.ADM0_A3));
@@ -365,7 +370,8 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
     m.setPaintProperty('country-fill','fill-opacity', detailed ? .12 : .97);
     m.setPaintProperty('country-border','line-color', props.mode === 'political' ? INK : '#263b43');
     m.setPaintProperty('country-border','line-width', expression(props.mode === 'political' ? ['interpolate',['linear'],['zoom'],1,.9,6,2.2] : ['interpolate',['linear'],['zoom'],1,.6,6,1.8]));
-    m.setPaintProperty('country-fill','fill-color', props.mode === 'population' ? ['interpolate',['linear'],['get','POP_EST'],0,'#c5d1ba',1e6,'#aac187',1e7,'#d0af6c',1e8,'#c27654',1.5e9,'#803d48'] : colors);
+    m.setPaintProperty('country-fill','fill-color', props.mode === 'population' ? ['interpolate',['linear'],['get','POP_EST'],0,'#c5d1ba',1e6,'#aac187',1e7,'#d0af6c',1e8,'#c27654',1.5e9,'#803d48'] : countryFillOf(countryColors(props.data.countries)));
+    m.setPaintProperty('region-border','line-opacity', expression(props.mode === 'regions' ? ['interpolate',['linear'],['zoom'],3,.2,6,.45] : ['interpolate',['linear'],['zoom'],3,.08,6,.2]));
     if(props.mode==='economic'){
       const metric=props.economicMetric||'income';
       const ramp=metric==='debt'?['interpolate',['linear'],['coalesce',['feature-state','debt'],0],0,'#69ad97',60,'#b4b88a',100,'#d6b475',180,'#bc6254']:metric==='growth'?['interpolate',['linear'],['coalesce',['feature-state','growth'],0],-5,'#bc6254',0,'#d6b475',3,'#98b584',8,'#69ad97']:metric==='unemployment'?['interpolate',['linear'],['coalesce',['feature-state','unemployment'],0],0,'#69ad97',8,'#b4b88a',15,'#d6b475',30,'#bc6254']:['interpolate',['linear'],['coalesce',['feature-state','income'],0],500,'#bc6254',5000,'#d6b475',20000,'#aab587',50000,'#69ad97',100000,'#41877c'];
@@ -395,7 +401,7 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
     show('country-label',!detailed);
     m.setPaintProperty('city-label','text-color', detailed ? '#243b47' : '#f5f5dd');
     m.setPaintProperty('city-label','text-halo-color', detailed ? '#f7f7ed' : '#334b4d');
-  }, [loaded, remoteLoaded, props.mode, props.regionsVisible, props.citiesVisible,props.economicMetric,props.diplomaticMetric,props.operations?.initialized,props.data.regions,props.data.cities]);
+  }, [loaded, remoteLoaded, props.mode, props.regionsVisible, props.citiesVisible,props.economicMetric,props.diplomaticMetric,props.operations?.initialized,props.data.regions,props.data.cities,props.data.countries]);
   useEffect(()=>{const m=map.current;if(!loaded||!m)return;const entries=new Map((props.countryStates||[]).map(s=>[s.code,s]));for(const country of props.data.countries.features){const id=country.properties?.id;if(id==null)continue;const state=entries.get(String(country.properties?.ADM0_A3));m.setFeatureState({source:'countries',id},state?{...state,available:true}:{available:false,war:false,trust:0,alliance:false,trade:false,europe:false,bloc:-1});}},[loaded,props.data,props.countryStates]);
   useEffect(()=>{
     const m=map.current;if(!loaded||!m)return;
@@ -570,11 +576,11 @@ export const WorldMap = memo(forwardRef<WorldMapHandle, Props & {territorialCont
       if(draw(now)&&!document.hidden)frame=requestAnimationFrame(animate);
       document.addEventListener('visibilitychange',visibility);
     }
-    // La bulle apparaît au premier affrontement réel (combat, siège, frappe), pas sur l’objectif théorique.
+    // La bulle apparaît au premier affrontement réel (combat, assaut, frappe), pas sur l’objectif théorique.
     // Anciennes sauvegardes : à défaut, la première bataille urbaine de la guerre.
     const firstAction=(c:Campaign)=>c.first_action??(o.battles||[]).filter(b=>b.campaign===c.id).sort((a,b)=>a.started_hour-b.started_hour||a.id-b.id)[0]?.position;
     (m.getSource('war-summaries') as ml.GeoJSONSource).setData({type:'FeatureCollection',features:o.campaigns.filter(c=>c.active&&(c.a===props.playerCode||c.b===props.playerCode)).flatMap(c=>{const position=firstAction(c);return position?[{type:'Feature' as const,geometry:{type:'Point' as const,coordinates:position},properties:{campaign:c.id,label:`⚔ ${name(c.a)} / ${name(c.b)}`}}]:[];})});
-    (m.getSource('city-battles') as ml.GeoJSONSource).setData({type:'FeatureCollection',features:(o.battles||[]).filter(b=>b.status==='active').map(b=>{const progress=Math.max(0,Math.min(100,Math.round(b.siege_hours/24*100)));return {type:'Feature' as const,geometry:{type:'Point' as const,coordinates:b.position},properties:{id:b.id,color:color(b.attacker),progress_step:Math.round(progress/5)*5,label:`Siège de ${b.name} · ${b.capture_hours==null?'bloqué':`${progress} %`}`}};})});
+    (m.getSource('city-battles') as ml.GeoJSONSource).setData({type:'FeatureCollection',features:(o.battles||[]).filter(b=>b.status==='active').map(b=>{const progress=Math.max(0,Math.min(100,Math.round(b.siege_hours/24*100)));return {type:'Feature' as const,geometry:{type:'Point' as const,coordinates:b.position},properties:{id:b.id,color:color(b.attacker),progress_step:Math.round(progress/5)*5,label:`Assaut sur ${b.name} · ${b.capture_hours==null?'bloqué':`${progress} %`}`}};})});
     const regionIndex=new Map(props.data.regions.features.map(f=>[Number(f.properties?.id),f] as const));
     const fronts:FeatureCollection['features']=o.campaigns.filter(c=>c.active).flatMap(c=>[...new Set([...(c.front_regions||[]),...c.occupied])].flatMap(id=>{
       const f=regionIndex.get(id),control=props.territorialControls?.find(v=>v.region_id===id);

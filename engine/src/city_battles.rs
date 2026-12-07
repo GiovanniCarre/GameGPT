@@ -30,8 +30,10 @@ impl Operations {
         let index=if let Some(i)=self.battles.iter().position(|b|b.campaign==c.id&&b.city==city.id&&b.attacker==actor&&b.status=="active"){i}else{
             if self.battles.len()>=200{if let Some(i)=self.battles.iter().position(|b|b.status!="active"){self.battles.remove(i);}else{return;}}
             self.mark_first_action(c.id,city.position);
-            let id=self.id();self.battles.push(Battle{id,campaign:c.id,city:city.id,name:city.name.clone(),position:city.position,attacker:actor.into(),defender:enemy.clone(),started_hour:hour,updated_hour:hour,ended_hour:None,status:"active".into(),attackers:0.,defenders:0.,losses_a:0.,losses_b:0.,civilians:0.,siege_hours:0.,pressure_ratio:0.,capture_hours:None});
-            self.report(hour,Some(c.id),actor,format!("Bataille de {} : forces de {} face à {}. La ville reste contrôlée par {} tant que le siège n’est pas terminé.",city.name,actor,enemy,enemy));self.battles.len()-1
+            // Assaut de province : la bataille porte le nom de la province, sa ville principale sert d’objectif.
+            let province=self.region_weights.iter().find(|r|r.region_id==city.region_id).map(|r|r.name.clone()).unwrap_or_else(||city.name.clone());
+            let id=self.id();self.battles.push(Battle{id,campaign:c.id,city:city.id,name:province.clone(),position:city.position,attacker:actor.into(),defender:enemy.clone(),started_hour:hour,updated_hour:hour,ended_hour:None,status:"active".into(),attackers:0.,defenders:0.,losses_a:0.,losses_b:0.,civilians:0.,siege_hours:0.,pressure_ratio:0.,capture_hours:None});
+            self.report(hour,Some(c.id),actor,format!("Assaut sur {} : forces de {} face à {}. La province reste contrôlée par {} tant que l’assaut n’a pas abouti.",province,actor,enemy,enemy));self.battles.len()-1
         };
         let b=&mut self.battles[index];b.losses_a+=la;b.losses_b+=lb;b.updated_hour=hour;
     }
@@ -74,11 +76,14 @@ impl Operations {
                 let liberated=original==battle.attacker||!self.fighting(&battle.attacker,&original);
                 let city=self.cities.iter_mut().find(|v|v.id==battle.city).unwrap();let region=city.region_id;
                 city.controlled_by=if liberated{None}else{Some(battle.attacker.clone())};city.occupied_since=if liberated{None}else{Some(hour)};
+                // La prise de l’objectif fait tomber toute la province : les autres villes du défenseur suivent.
+                let others:Vec<(u64,bool)>=self.cities.iter().filter(|v|v.region_id==region&&v.id!=battle.city&&v.controller()==battle.defender).map(|v|(v.id,v.country==battle.attacker||!self.fighting(&battle.attacker,&v.country))).collect();
+                for (id,free) in others{if let Some(v)=self.cities.iter_mut().find(|v|v.id==id){v.controlled_by=if free{None}else{Some(battle.attacker.clone())};v.occupied_since=if free{None}else{Some(hour)};}}
                 let controller=if liberated{original.as_str()}else{battle.attacker.as_str()};
                 let secured=self.cities.iter().filter(|v|v.region_id==region).all(|v|v.controller()==controller);
                 if secured{self.secure_province(n,battle.campaign,region,controller,&original);}
                 let b=&mut self.battles[i];b.status="captured".into();b.ended_hour=Some(hour);
-                self.report(hour,Some(battle.campaign),&battle.attacker,format!("{} {} par {} après {} heures d’assaut. {} Les commandants poursuivent vers les prochaines villes.",battle.name,if liberated{"libérée"}else{"occupée"},battle.attacker,hour.saturating_sub(battle.started_hour),if secured{"Toutes les villes suivies de la province sont sécurisées."}else{"La province reste disputée : d’autres villes doivent être prises."}));
+                self.report(hour,Some(battle.campaign),&battle.attacker,format!("{} {} par {} après {} heures d’assaut. {} Les commandants poursuivent vers les provinces voisines.",battle.name,if liberated{"libérée"}else{"prise"},battle.attacker,hour.saturating_sub(battle.started_hour),if secured{"Toute la province passe sous son contrôle."}else{"Une partie de la province reste tenue par un autre belligérant."}));
             }
         }
     }

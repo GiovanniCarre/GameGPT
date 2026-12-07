@@ -58,7 +58,7 @@ export function useGameSounds(game:GameSnapshot|null){
       if(before===undefined&&m.status==='pending')playSound(m.actor===player?'launch':'bombardment',m.actor===player?.7:1);
       else if(before==='pending'&&m.status==='completed')playSound('explosion',m.target_country===player?1:.7);
     }
-    // Nouveaux sièges et villes qui changent de mains.
+    // Nouveaux assauts et provinces qui changent de mains.
     for(const b of o?.battles||[])if(!prev.battles.has(b.id)&&involves(b.attacker,b.defender))playSound('gunfire');
     for(const c of o?.cities||[]){
       const before=prev.cities.get(c.id),now=c.controlled_by||c.country;
@@ -75,7 +75,7 @@ export function useGameSounds(game:GameSnapshot|null){
       }
       const sound=notificationSound(m.topic,m.severity);if(sound)playSound(sound,sound==='notify'?.8:1);
     }
-    // Ambiance de front : tirs lointains tant qu’un de nos sièges est en cours et que le temps s’écoule.
+    // Ambiance de front : tirs lointains tant qu’un de nos assauts est en cours et que le temps s’écoule.
     const fighting=(o?.battles||[]).some(b=>b.status==='active'&&involves(b.attacker,b.defender));
     if(fighting&&game.running&&performance.now()-lastAmbient.current>9000+Math.random()*8000){
       lastAmbient.current=performance.now();

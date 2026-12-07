@@ -116,7 +116,6 @@ impl Operations{
                 self.material_loss(c.id,&c.a,&ga.branch,ea);self.material_loss(c.id,&c.b,&gb.branch,eb);
                 self.groups[a].personnel-=al;self.groups[b].personnel-=bl;
                 la+=al;lb+=bl;self.city_combat(&c,&c.a,hour,ga.position,al,bl,Some((&combat_grid,&city_grid)));self.city_combat(&c,&c.b,hour,gb.position,bl,al,Some((&combat_grid,&city_grid)));
-                self.change_stock(n,&ga.country,"ammunition",-ga.personnel*0.0000002/count_a,&e.profile.code);self.change_stock(n,&gb.country,"ammunition",-gb.personnel*0.0000002/count_b,&e.profile.code);
             }
             // Shattered remnants facing overwhelming local forces disperse instead of
             // pinning entire armies indefinitely. Survivors are not counted as deaths.
