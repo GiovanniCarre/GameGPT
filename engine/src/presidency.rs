@@ -149,7 +149,7 @@ impl Presidency {
             "elections"=>if let Some(v)=n.institutions.elections.iter().find(|v|v.status=="campaign"){format!("{} heures avant le scrutin",v.vote_hour.saturating_sub(hour))}else{format!("{} sièges dans la coalition après le scrutin",n.coalition_seats())},
             "fronts"=>format!("{} front(s) actif(s)",n.wars.iter().filter(|w|w.active).count()),
             "forces"|"deployments"|"recruitment"=>format!("{} unités actives ; {:.0} réservistes",n.military.units.iter().filter(|u|u.status!="destroyed").count(),n.military.reserves),
-            "logistics"=>format!("{:.0} lots de munitions",n.military.ammunition),
+            "logistics"=>format!("{} livraisons d’équipement en cours",n.military.orders.iter().filter(|o|o.status=="ordered").count()),
             "bombardments"=>format!("{} opérations en préparation",n.military.strikes.iter().filter(|s|s.status=="pending").count()),
             "doctrine"|"reports"=>format!("fatigue {:.1} / 100 ; réputation {:.1} / 100",n.military.fatigue,n.military.reputation),
             "agenda"|"relations"|"agreements"=>format!("{} rendez-vous en cours",n.meetings.iter().filter(|m|["requested","accepted","postponed","ready","in_progress"].contains(&m.status.as_str())).count()),
@@ -268,7 +268,6 @@ impl Presidency {
         let fronts=n.wars.iter().filter(|w|w.active).count();
         if n.military.initialized {
             let general=("Nora Belvaux","Ministre de la Défense");
-            if n.military.ammunition<80. {self.report(hour,"military-ammo",general,"Les munitions approchent du seuil critique",format!("Présidence, il reste {:.0} lots de munitions. Les fronts en consomment chaque heure et les opérations d’appui réservent leurs stocks au dépôt.",n.military.ammunition),"Commandez une livraison ; elle arrivera dans 24 heures.",if n.military.ammunition<10.{"urgent"}else{"watch"},figure(n.military.ammunition,"lots"),("defense","logistics"),72,&mut notes);}
             if let Some(f)=n.military.fronts.iter().filter(|f|f.status=="active"&&f.supply<50.&&n.military.units.iter().any(|u|u.front==Some(f.region_id)&&u.status=="deployed")).min_by(|a,b|a.supply.total_cmp(&b.supply)) {self.report(hour,"military-supply",general,"Un front manque de ravitaillement",format!("Présidence, le front de {} reçoit {:.0} % du ravitaillement nécessaire. Les stocks, l’effort logistique et les dégâts régionaux influencent la livraison aux unités.",f.name,f.supply),"Revoyez les dépôts, la logistique et la posture du front.",if f.supply<20.{"urgent"}else{"watch"},figure(f.supply,"% ravitaillé"),("defense","logistics"),72,&mut notes);}
             let damaged=n.military.units.iter().filter(|u|u.status!="destroyed"&&u.strength<35.).count();
             if damaged>0 {self.report(hour,"military-refit",general,"Des unités doivent être reconstituées",format!("Présidence, {damaged} groupement(s) sont sous 35 % de leur effectif. Les pertes ne se réparent pas automatiquement : il faut rappeler les unités puis engager des réservistes et des équipements."),"Examinez les déploiements et planifiez sept jours de reconstitution.","watch",format!("{damaged} unité(s) affaiblie(s)"),("defense","deployments"),168,&mut notes);}
@@ -419,7 +418,7 @@ impl Presidency {
                 "diplomatic-tension"=>!n.relations.iter().any(|r|r.score()< -45.&&!r.sanctions),"sanctions"=>!n.relations.iter().any(|r|r.sanctions),"war"=>fronts==0,
                 "caretaker"=>n.institutions.government=="active"||n.institutions.ended(),"integrity"=>n.institutions.integrity>=60.,
                 "territory-occupation"=>n.operations.territorial_impacts.iter().find(|v|v.country==e.profile.code).is_none_or(|v|v.occupation<=0.05),"urban-reconstruction"=>n.operations.territorial_impacts.iter().find(|v|v.country==e.profile.code).is_none_or(|v|v.damage<=0.02),
-                "military-ammo"=>n.military.ammunition>=80.,"military-fuel"=>n.military.fuel>=80.,
+                "military-ammo"|"military-fuel"=>true,
                 "military-supply"=>!n.military.fronts.iter().any(|f|f.status=="active"&&f.supply<50.&&n.military.units.iter().any(|u|u.front==Some(f.region_id)&&u.status=="deployed")),
                 "military-refit"=>!n.military.units.iter().any(|u|u.status!="destroyed"&&u.strength<35.),"military-fatigue"=>n.military.fatigue<=40.,"military-home-damage"=>n.military.home_damage<=1.,
                 topic if topic.starts_with("military-strike-")&&!topic.starts_with("military-strike-result-")=>!n.military.strikes.iter().any(|s|format!("military-strike-{}",s.id)==topic&&s.status=="pending"),

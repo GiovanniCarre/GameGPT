@@ -26,12 +26,14 @@ export function LaunchScreen({land,ready,error,game,onContinue,onNewGame,loadSav
   return <div className={`launch-screen${leaving?' leaving':''}`} role="dialog" aria-modal="true" aria-label="Menu principal">
     <GlobeBackdrop land={land}/>
     <div className="launch-shade"/>
-    <div className="launch-content">
+    <div className="launch-content"><div className="launch-card">
       <header className="launch-title">
-        <span className="launch-emblem"><Globe2 size={30}/></span>
-        <small>Simulateur géopolitique · Scénario 2026</small>
-        <h1><span>Game</span><b>GPT</b></h1>
-        <p>Gouvernez un pays. Négociez, réformez, résistez.</p>
+        <span className="launch-emblem"><Globe2 size={26}/></span>
+        <span className="launch-name">
+          <small>Simulateur géopolitique · Scénario 2026</small>
+          <h1>Game<b>GPT</b></h1>
+          <p>Gouvernez un pays. Négociez, réformez, résistez.</p>
+        </span>
       </header>
       {view==='main'&&<nav className="launch-menu" aria-label="Menu principal">
         {game?.has_game&&<button className="primary" disabled={!canContinue} onClick={()=>leave(onContinue)} autoFocus><Play size={18}/><span>Continuer<small>{game.country?.name} · {game.date}</small></span></button>}
@@ -44,12 +46,12 @@ export function LaunchScreen({land,ready,error,game,onContinue,onNewGame,loadSav
       {view==='load'&&<SavesPanel game={game} back={()=>setView('main')} load={async id=>{if(id===game?.save_slot?.id){leave(onContinue);return null;}const next=await loadSave(id);if(!next)throw new Error('Impossible de charger cette sauvegarde : elle est peut-être illisible ou d’une version incompatible.');leave(onContinue);return next;}}/>}
       {view==='achievements'&&<section className="launch-panel" aria-label="Succès"><h2><Trophy size={18}/> Succès</h2><AchievementGallery/><button className="launch-back" onClick={()=>setView('main')}><ArrowLeft size={16}/> Retour</button></section>}
       {view==='settings'&&<LaunchSettings back={()=>setView('main')}/>}
-      {view==='credits'&&<Credits back={()=>setView('main')}/>}
-    </div>
+    </div></div>
     <footer className="launch-footer">
       <span className={`launch-status${error?' error':canPlay?' ok':''}`}><i/>{status}{error&&<button onClick={()=>location.reload()}>Réessayer</button>}</span>
-      <span>v{VERSION} · Moteur Rust local · Données Natural Earth</span>
+      <span>v{VERSION}</span>
     </footer>
+    {view==='credits'&&<Credits back={()=>setView('main')}/>}
   </div>;
 }
 
@@ -75,9 +77,9 @@ function SavesPanel({game,back,load}:{game:GameSnapshot|null;back:()=>void;load:
     {!saves&&!failure&&<p className="launch-hint">Lecture des sauvegardes…</p>}
     {saves&&!sorted.length&&<p className="launch-hint">Aucune sauvegarde pour l’instant. Chaque nouvelle partie crée la sienne.</p>}
     <ul className="save-list">{sorted.map(save=><li key={save.id} className={save.active?'active':save.compatible===false?'outdated':''}>
-      <button className="save-open" disabled={!!pending||save.compatible===false} title={save.compatible===false?'Partie jouée sur l’ancienne carte du monde : elle ne peut plus être ouverte.':undefined} onClick={()=>void run(save.id,()=>load(save.id))}>
+      <button className="save-open" disabled={!!pending||save.compatible===false} title={save.compatible===false?'Partie d’une ancienne version du jeu (carte ou armées) : elle ne peut plus être ouverte.':undefined} onClick={()=>void run(save.id,()=>load(save.id))}>
         <span className="save-flag">{countryFlag(save.country?.code||'')||'🌐'}</span>
-        <span className="save-text"><strong>{save.name}</strong><small>{save.country?.name} · {gameDate(save.date)}</small><small>{save.active?'Partie ouverte · ':save.compatible===false?'Ancienne carte · ':''}{pending===save.id?'Chargement…':save.saved_at?`Enregistrée ${savedAgo(save.saved_at)}`:'Pas encore enregistrée'}</small></span>
+        <span className="save-text"><strong>{save.name}</strong><small>{save.country?.name} · {gameDate(save.date)}</small><small>{save.active?'Partie ouverte · ':save.compatible===false?'Ancienne version · ':''}{pending===save.id?'Chargement…':save.saved_at?`Enregistrée ${savedAgo(save.saved_at)}`:'Pas encore enregistrée'}</small></span>
       </button>
       {save.active?<button className="save-action" title="Créer une copie de cette partie" aria-label="Créer une copie" disabled={!!pending} onClick={()=>void run('copy',()=>copySave())}><Copy size={16}/></button>
         :<button className={`save-action danger${confirm===save.id?' confirm':''}`} title={confirm===save.id?'Cliquer encore pour supprimer définitivement':'Supprimer'} aria-label="Supprimer" disabled={!!pending} onClick={()=>confirm===save.id?void run(save.id,()=>deleteSave(save.id)):setConfirm(save.id)}>{confirm===save.id?'Sûr ?':<Trash2 size={16}/>}</button>}
@@ -108,23 +110,23 @@ const credits:[string,string[]][]=[
   ['Créé par',['Giovanni Carré','&','Claude · Anthropic']],
   ['Conception et direction',['Giovanni Carré']],
   ['Programmation',['Claude · Anthropic','avec Giovanni Carré']],
-  ['Simulation',['Moteur de simulation en Rust','Économie, politique, diplomatie, défense','Calendrier horaire et sauvegarde locale']],
-  ['Interface',['React · TypeScript · Vite','Cartographie MapLibre GL','Icônes Lucide']],
   ['Données',['Frontières, régions et villes : Natural Earth','Profils économiques : jeux de données publics retraités localement']],
-  ['Son',['Bruitages et musique synthétisés en temps réel (Web Audio)']],
+  ['Son',['Bruitages et musique synthétisés en temps réel']],
   ['Avertissement',['Les dirigeants, portraits et partis sont fictifs.','Toute ressemblance avec des personnes réelles serait fortuite.','Les mécanismes simplifient volontairement la réalité.']],
   ['Merci',['À toutes celles et ceux qui testent, critiquent et rejouent.']],
 ];
 
+/** Générique plein écran : le texte défile de bas en haut, puis on revient au menu. */
 function Credits({back}:{back:()=>void}){
-  return <section className="launch-panel launch-credits" aria-label="Crédits">
-    <h2><Sparkles size={18}/> Crédits</h2>
-    <div className="credits-window"><div className="credits-roll">
+  return <section className="credits-screen" aria-label="Crédits">
+    <div className="credits-grid" aria-hidden="true"/>
+    <div className="credits-roll" onAnimationEnd={back}>
       <p className="credits-logo">Game<b>GPT</b></p>
+      <p className="credits-tagline">Simulateur géopolitique · Scénario 2026</p>
       {credits.map(([title,lines])=><div key={title} className="credits-block"><small>{title}</small>{lines.map(line=><span key={line}>{line}</span>)}</div>)}
       <p className="credits-end">© 2026 · Giovanni Carré & Claude</p>
-    </div></div>
-    <button className="launch-back" onClick={back}><ArrowLeft size={16}/> Retour</button>
+    </div>
+    <button className="credits-close" onClick={back} autoFocus><ArrowLeft size={16}/> Retour <kbd>Échap</kbd></button>
   </section>;
 }
 
@@ -155,18 +157,15 @@ function GlobeBackdrop({land}:{land:FeatureCollection|null}){
     const c=el.getContext('2d');if(!c)return;
     const css=getComputedStyle(document.documentElement);
     const accent=css.getPropertyValue('--color-accent').trim()||'#c49a46';
-    const blue=css.getPropertyValue('--data-us').trim()||'#448ff0';
+    const paper='#f1ead6';
     const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
     let w=0,h=0,dpr=1,frame=0;
-    const stars=Array.from({length:140},()=>({x:Math.random(),y:Math.random(),r:Math.random()*1.2+.2,p:Math.random()*6}));
     const arcs:Arc[]=[];
     const resize=()=>{dpr=Math.min(2,devicePixelRatio||1);w=el.clientWidth;h=el.clientHeight;el.width=w*dpr;el.height=h*dpr;};
     resize();window.addEventListener('resize',resize);
     const tilt=-18*RAD,sinT=Math.sin(tilt),cosT=Math.cos(tilt);
     const draw=(now:number)=>{
       c.setTransform(dpr,0,0,dpr,0,0);c.clearRect(0,0,w,h);
-      // Étoiles scintillantes.
-      for(const s of stars){c.globalAlpha=.25+.25*Math.sin(now/900+s.p);c.fillStyle='#fff';c.beginPath();c.arc(s.x*w,s.y*h,s.r,0,7);c.fill();}
       const wide=w>900;
       const R=Math.min(wide?h*.42:h*.3,wide?w*.32:w*.48);
       const cx=wide?w*.68:w*.5,cy=wide?h*.52:h*.3;
@@ -177,19 +176,19 @@ function GlobeBackdrop({land}:{land:FeatureCollection|null}){
       };
       // Halo et sphère.
       c.globalAlpha=1;
-      const halo=c.createRadialGradient(cx,cy,R*.85,cx,cy,R*1.35);halo.addColorStop(0,'rgba(68,143,240,.22)');halo.addColorStop(1,'rgba(68,143,240,0)');
+      const halo=c.createRadialGradient(cx,cy,R*.85,cx,cy,R*1.35);halo.addColorStop(0,'rgba(93,142,166,.18)');halo.addColorStop(1,'rgba(93,142,166,0)');
       c.fillStyle=halo;c.beginPath();c.arc(cx,cy,R*1.35,0,7);c.fill();
       const body=c.createRadialGradient(cx-R*.35,cy-R*.4,R*.1,cx,cy,R);body.addColorStop(0,'rgba(52,78,97,.55)');body.addColorStop(1,'rgba(10,20,32,.9)');
       c.fillStyle=body;c.beginPath();c.arc(cx,cy,R,0,7);c.fill();
       // Graticule.
-      c.strokeStyle='rgba(255,255,255,.07)';c.lineWidth=1;
+      c.strokeStyle='rgba(159,195,214,.1)';c.lineWidth=1;
       const line=(pts:[number,number,number][])=>{c.beginPath();let pen=false;for(const [x,y,z] of pts){if(z>0){if(pen)c.lineTo(x,y);else c.moveTo(x,y);pen=true;}else pen=false;}c.stroke();};
       for(let lon=-180;lon<180;lon+=20){const pts:[number,number,number][]=[];for(let lat=-90;lat<=90;lat+=4)pts.push(project(lon,lat));line(pts);}
       for(let lat=-60;lat<=60;lat+=20){const pts:[number,number,number][]=[];for(let lon=-180;lon<=180;lon+=4)pts.push(project(lon,lat));line(pts);}
       // Terres en points, apparition en fondu.
       const fade=Math.min(1,(now-appeared.current)/1500);
-      c.fillStyle=blue;
-      for(const [lon,lat] of points.current){const [x,y,z]=project(lon,lat);if(z<=0)continue;c.globalAlpha=fade*(.25+.6*z);c.fillRect(x-.8,y-.8,1.6,1.6);}
+      c.fillStyle=paper;
+      for(const [lon,lat] of points.current){const [x,y,z]=project(lon,lat);if(z<=0)continue;c.globalAlpha=fade*(.2+.55*z);c.fillRect(x-.8,y-.8,1.6,1.6);}
       // Liaisons diplomatiques animées entre deux terres.
       const pool=points.current;
       if(!reduced&&pool.length>50&&arcs.length<7&&Math.random()<.04)arcs.push({from:pool[Math.floor(Math.random()*pool.length)],to:pool[Math.floor(Math.random()*pool.length)],born:now,life:2600+Math.random()*1800});

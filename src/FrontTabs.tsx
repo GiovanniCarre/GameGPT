@@ -5,14 +5,14 @@ import {countryNameFor} from './countryNames';
 
 export type FrontTarget={campaign:number;enemy:string;label:string;position:Point};
 
-/** Points chauds des guerres du joueur : sièges en cours d’abord, sinon premier affrontement ou objectif. */
+/** Points chauds des guerres du joueur : assauts de province en cours d’abord, sinon premier affrontement ou objectif. */
 export function frontTargets(game:GameSnapshot|null):FrontTarget[]{
   const o=game?.nation?.operations,player=game?.country?.code;
   if(!o?.initialized||!player)return [];
   return o.campaigns.filter(c=>c.active&&(c.a===player||c.b===player)).flatMap(c=>{
     const enemy=c.a===player?c.b:c.a;
     const sieges=(o.battles||[]).filter(b=>b.campaign===c.id&&b.status==='active').sort((a,b)=>a.started_hour-b.started_hour);
-    if(sieges.length)return sieges.map(b=>({campaign:c.id,enemy,label:`Siège de ${b.name}`,position:b.position}));
+    if(sieges.length)return sieges.map(b=>({campaign:c.id,enemy,label:`Assaut sur ${b.name}`,position:b.position}));
     return [{campaign:c.id,enemy,label:c.region_name,position:(c.first_action||c.objective) as Point}];
   });
 }

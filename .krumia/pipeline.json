@@ -1,0 +1,13 @@
+{
+  "actions": [
+    { "name": "Typage et build (tsc + Vite)", "command": "npm run build" }
+  ],
+  "tests": [
+    { "name": "Tests interface et données (node:test)", "command": "npm test" },
+    {
+      "name": "Tests moteur Rust (Docker)",
+      "command": "docker run --rm -v ./engine:/app -v gamegpt-cargo-target:/app/target -v gamegpt-cargo-registry:/usr/local/cargo/registry -w /app rust:1.97-bookworm cargo test --locked"
+    }
+  ],
+  "launch": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts\\launch-game.ps1"
+}

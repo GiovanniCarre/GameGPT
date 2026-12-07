@@ -5,9 +5,10 @@ use serde::{Deserialize, Serialize};
 use std::time::Duration as WallDuration;
 
 pub const SPEEDS: [u32; 4] = [1, 6, 24, 168];
-/// Version de la carte (provinces et villes) avec laquelle une partie a été créée.
-/// Les identifiants de province changent d’une carte à l’autre : une partie d’une autre carte est refusée.
-pub const MAP_VERSION: u32 = 2;
+/// Version des règles avec laquelle une partie a été créée : carte (provinces et villes) et système militaire.
+/// 2 : carte GameGPT. 3 : assauts de province, sans munitions ni carburant.
+/// Une partie d’une autre version est refusée.
+pub const MAP_VERSION: u32 = 3;
 #[derive(Clone, Serialize, Deserialize, Default)]
 pub struct Country {
     pub code: String,

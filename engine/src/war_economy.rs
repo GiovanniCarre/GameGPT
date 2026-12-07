@@ -22,7 +22,7 @@ impl Operations{
         let code=e.profile.code.clone();
         match decision{
             IndustryDecision::Build{region_id,resource,capacity}=>{
-                if !["ammunition","missiles","interceptors"].contains(&resource.as_str())||!capacity.is_finite()||capacity<1.||capacity>(if resource=="missiles"||resource=="interceptors"{20.}else{200.}){return Err("Capacité : 1 à 200 lots par jour, ou 1 à 20 projectiles par jour.");}
+                if !["missiles","interceptors"].contains(&resource.as_str())||!capacity.is_finite()||capacity<1.||capacity>(if resource=="missiles"||resource=="interceptors"{20.}else{200.}){return Err("Capacité : 1 à 200 lots par jour, ou 1 à 20 projectiles par jour.");}
                 let r=regions.iter().find(|r|r.id==region_id).ok_or("Province inconnue.")?;
                 if n.owner(r)!=code||n.controls.iter().any(|c|c.region_id==region_id&&c.occupied)||self.bankrupt(&code){return Err("Implantation nationale non occupée et accès au financement nécessaires.");}
                 if self.factories.iter().filter(|f|f.country==code&&f.resource!="fuel").count()>=30{return Err("Maximum trente établissements nationaux.");}
@@ -36,7 +36,7 @@ impl Operations{
             IndustryDecision::Sell{target,resource,quantity,unit_price}=>{
                 let r=n.relations.iter().find(|r|r.code==target).ok_or("Acheteur inconnu.")?;
                 if self.fighting(&code,&target)||r.sanctions||r.population<=1.{return Err("Commerce impossible avec un ennemi, un pays sous sanctions ou intégré à un autre État.");}
-                if !["ammunition","missiles","interceptors"].contains(&resource.as_str())||!quantity.is_finite()||quantity<1.||quantity>2000.||quantity.fract()!=0.||!unit_price.is_finite()||unit_price<resource_price(&resource)*0.5||unit_price>resource_price(&resource)*1.5{return Err("Lot entier de 1 à 2 000 unités ; prix entre 50 % et 150 % du tarif de référence.");}
+                if !["missiles","interceptors"].contains(&resource.as_str())||!quantity.is_finite()||quantity<1.||quantity>2000.||quantity.fract()!=0.||!unit_price.is_finite()||unit_price<resource_price(&resource)*0.5||unit_price>resource_price(&resource)*1.5{return Err("Lot entier de 1 à 2 000 unités ; prix entre 50 % et 150 % du tarif de référence.");}
 
                 if self.resource_stock(n,&code,&resource,&code)<quantity{return Err("Stock insuffisant pour proposer ce lot.");}
                 if self.arms_sales.iter().filter(|s|s.status=="pending").count()>=12{return Err("Douze négociations commerciales sont déjà en cours.");}
@@ -82,7 +82,7 @@ impl Operations{
         if hour%24!=0{return;}
         let player=e.profile.code.clone();for impact in &self.territorial_impacts{if impact.country!=player{if let Some(r)=n.relations.iter_mut().find(|r|r.code==impact.country){r.debt+=impact.unavailable_output*r.revenue_ratio/100./365.;}}}
         for city in &mut self.cities{if city.damage>0.&&!self.battles.iter().any(|b|b.city==city.id&&b.status=="active")&&city.controller()==city.country{let speed=if city.country==player{(e.services[6]/100.).clamp(0.1,1.5)*if e.credit_blocked{0.2}else{1.}}else{0.8};let restored=city.damage.min(0.08*speed);city.damage-=restored;if city.country==player{e.transfer(restored*city.population*0.00002);}else if let Some(r)=n.relations.iter_mut().find(|r|r.code==city.country){r.debt+=restored*city.population*0.00002;}}}
-        for i in 0..self.factories.len(){let f=self.factories[i].clone();self.factories[i].last_output=0.;if f.resource=="fuel"||!f.enabled||f.ready_hour>hour{continue;}
+        for i in 0..self.factories.len(){let f=self.factories[i].clone();self.factories[i].last_output=0.;if !["missiles","interceptors"].contains(&f.resource.as_str())||!f.enabled||f.ready_hour>hour{continue;}
             let legal=n.controls.iter().find(|c|c.region_id==f.region_id).map(|c|&c.owner).unwrap_or(&f.country);
             if legal!=&f.country||self.cities.iter().any(|v|v.region_id==f.region_id&&v.controller()!=f.country)||self.bankrupt(&f.country){continue;}
             let damage=self.cities.iter().filter(|v|v.region_id==f.region_id).map(|v|v.damage).fold(0_f64,f64::max)/100.;
@@ -100,7 +100,7 @@ impl Operations{
         }
         self.territory_impacts(n,e);
         for i in 0..self.arms_sales.len(){let s=self.arms_sales[i].clone();if s.status!="pending"||s.answer_hour>hour{continue;}
-            if s.resource=="fuel"{self.arms_sales[i].status="refused".into();self.arms_sales[i].reason="Commerce de carburant militaire supprimé.".into();continue;}
+            if !["missiles","interceptors"].contains(&s.resource.as_str()){self.arms_sales[i].status="refused".into();self.arms_sales[i].reason="Seuls les missiles et intercepteurs se vendent désormais.".into();continue;}
             let buyer=n.relations.iter().find(|r|r.code==s.target).cloned();
             let reason=if buyer.as_ref().is_none_or(|r|r.sanctions||r.population<=1.||r.score()< -55.)||self.fighting(&player,&s.target){Some("Refus diplomatique : guerre, sanctions ou confiance insuffisante.")}
                 else if self.bankrupt(&s.target)||s.quantity*s.unit_price>buyer.as_ref().unwrap().gdp*0.005||s.unit_price>resource_price(&s.resource)*1.2{Some("L’acheteur refuse ce prix ou ne peut pas financer ce lot.")}

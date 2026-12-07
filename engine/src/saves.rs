@@ -107,7 +107,7 @@ fn describe(path: &Path, id: &str) -> Option<Value> {
         return None;
     }
     meta["id"] = json!(id);
-    // Les parties de l’ancienne carte restent listées mais ne peuvent plus être chargées.
+    // Les parties d’une ancienne version restent listées mais ne peuvent plus être chargées.
     meta["compatible"] = json!(meta["map_version"].as_u64() == Some(MAP_VERSION as u64));
     if meta["saved_at"].as_str().is_none_or(str::is_empty) {
         meta["saved_at"] = json!(modified(path));

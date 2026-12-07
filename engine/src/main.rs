@@ -447,7 +447,7 @@ async fn load_save(State(state):State<AppState>,Json(request):Json<SlotRequest>)
     flush_current(&state).await?;
     let (mut game,migrated)=match restore(&path,&state.countries,&state.profiles,&state.regions,&state.cities,&state.aliases){
         Ok(found)=>found,
-        Err(RestoreError::OldMap)=>return Err(error(StatusCode::CONFLICT,"Cette partie a été jouée sur l’ancienne carte du monde : elle ne peut plus être ouverte.")),
+        Err(RestoreError::OldMap)=>return Err(error(StatusCode::CONFLICT,"Cette partie vient d’une ancienne version du jeu (carte ou armées) : elle ne peut plus être ouverte.")),
         Err(RestoreError::Unreadable)=>return Err(error(StatusCode::CONFLICT,"Cette sauvegarde est illisible ou incompatible avec cette version du jeu.")),
     };
     if game.country.is_none(){return Err(error(StatusCode::CONFLICT,"Cette sauvegarde ne contient aucune partie."));}
@@ -492,7 +492,7 @@ fn restore(path:&std::path::Path,countries:&[Country],profiles:&[Profile],region
     let mut migrated=false;
     let mut provinces_migrated=false;
     let value=fs::read(&path).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()).ok_or(RestoreError::Unreadable)?;
-    // Une partie de l’ancienne carte désigne des provinces qui n’existent plus.
+    // Une partie d’une ancienne version désigne des provinces ou des règles militaires qui n’existent plus.
     if value["country"].is_object()&&value["map_version"].as_u64()!=Some(MAP_VERSION as u64){return Err(RestoreError::OldMap);}
     match Some(value)
         .and_then(|mut v| {provinces_migrated=provinces::remap(&mut v,&aliases);serde_json::from_value::<Game>(v).ok()})
@@ -616,8 +616,8 @@ async fn main() {
         match restore(&path,&countries,&profiles,&regions,&cities,&region_aliases) {
             Ok((restored,changed)) => {game=restored;migrated=changed;}
             Err(RestoreError::OldMap) => {
-                // Le fichier reste intact : il redeviendra lisible avec une version du jeu utilisant l’ancienne carte.
-                warning = Some("La dernière partie utilise l’ancienne carte du monde et ne peut plus être ouverte. Commencez une nouvelle partie.".into());
+                // Le fichier reste intact : il redeviendra lisible avec la version du jeu qui l’a créé.
+                warning = Some("La dernière partie vient d’une ancienne version du jeu (carte ou armées) et ne peut plus être ouverte. Commencez une nouvelle partie.".into());
             }
             Err(RestoreError::Unreadable) => {
                 warning = Some("La sauvegarde n’a pas pu être chargée ; le fichier original est conservé avec l’extension .corrupt.".into());

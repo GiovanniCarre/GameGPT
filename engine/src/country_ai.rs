@@ -64,13 +64,7 @@ impl Operations {
             let mut budget=r.gdp*(if emergency{0.0015}else if threatened{0.0008}else if war{0.00025}else if strategy=="military"{0.00012}else{0.00006})*(if r.debt/r.gdp>1.3{0.35}else{1.})*recovery*(1.-occupation).clamp(0.,1.)*(if war{0.3}else{1.});let initial=budget;
             let base=self.bases.iter().filter(|b|b.country==code&&b.health>0.&&b.ready_hour<=hour&&n.controls.iter().find(|v|v.region_id==b.region_id).is_none_or(|v|v.owner==code)).max_by(|a,b|a.health.total_cmp(&b.health)).cloned();
             if let Some(base)=base{
-                // Foreign supplies are purchased from the same finite resource model.
-                for (resource,desired) in [("ammunition",if war{500.}else{200.})]{
-                    let price=crate::war_economy::resource_price(resource);
-                    let needed=(desired-self.resource_stock(n,&code,resource,&e.profile.code)).max(0.);
-                    let amount=needed.min(budget*0.25/price);
-                    self.change_stock(n,&code,resource,amount,&e.profile.code);budget-=amount*price;
-                }
+                // Munitions et carburant ne sont plus simulés : aucun achat de ravitaillement.
                 if let Some(arsenal)=self.arsenals.iter_mut().find(|a|a.country==code){
                     let threat=self.missions.iter().filter(|m|m.target_country==code&&m.execute_hour+168>=hour).map(|m|m.quantity).sum::<u32>();
                     let reserve=missile_reserve_target(r.gdp,r.population);
