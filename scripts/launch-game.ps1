@@ -3,6 +3,8 @@ param(
     [int]$OwnerPid,
     [long]$OwnerStarted,
     [string]$SessionDirectory,
+    # Le lanceur n'ouvre plus d'onglet : -Browser le reactive, -NoBrowser reste accepte.
+    [switch]$Browser,
     [switch]$NoBrowser,
     [switch]$Headless
 )
@@ -11,8 +13,45 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $composeFile = Join-Path $projectRoot 'compose.yaml'
 $composeArgs = @('compose', '--project-name', 'gamegpt', '--project-directory', $projectRoot, '--file', $composeFile)
-$gameUrl = 'http://127.0.0.1:8080/'
 $dockerPath = (Get-Command docker.exe -ErrorAction SilentlyContinue).Source
+
+function Test-PortFree([int]$Port) {
+    # A port is free when nothing listens on it and a local listener can take it.
+    if (Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue) { return $false }
+    $listener = $null
+    try {
+        $listener = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $Port)
+        $listener.ExclusiveAddressUse = $true
+        $listener.Start()
+        return $true
+    } catch { return $false }
+    finally { if ($listener) { $listener.Stop() } }
+}
+
+function Get-RunningGamePort {
+    # Port of a GameGPT container left running, to reuse it instead of opening another one.
+    if (-not $dockerPath) { return $null }
+    $previousPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $mapping = & $dockerPath @($composeArgs + @('port', 'atlas', '80')) 2>$null | Select-Object -First 1
+        if ($LASTEXITCODE -eq 0 -and "$mapping" -match ':(\d+)\s*$') { return $Matches[1] }
+    } catch { } finally { $ErrorActionPreference = $previousPreference }
+    return $null
+}
+
+function Select-GamePort {
+    # Explicit GAMEGPT_PORT wins; otherwise reuse the running game, else the first free port from 8090.
+    if ($env:GAMEGPT_PORT) { return $env:GAMEGPT_PORT }
+    $running = Get-RunningGamePort
+    if ($running) { return $running }
+    foreach ($candidate in 8090..8199) { if (Test-PortFree $candidate) { return "$candidate" } }
+    throw 'Aucun port libre entre 8090 et 8199. Definissez GAMEGPT_PORT.'
+}
+
+# The watchdog inherits GAMEGPT_PORT from the launcher, so both use the same port.
+if ($Watch) { $gamePort = $env:GAMEGPT_PORT } else { $gamePort = $null }
+$gameUrl = "http://127.0.0.1:$gamePort/"
 
 function Invoke-Docker([string[]]$DockerArguments) {
     $previousPreference = $ErrorActionPreference
@@ -99,6 +138,12 @@ try {
         }
     }
 
+    # Docker Compose and the watchdog both read the chosen port from the environment.
+    $gamePort = Select-GamePort
+    $env:GAMEGPT_PORT = $gamePort
+    $gameUrl = "http://127.0.0.1:$gamePort/"
+    Write-Host "Port du jeu : $gamePort"
+
     $sessionId = [guid]::NewGuid().ToString('N')
     $SessionDirectory = Join-Path $projectRoot ".game\launcher\$sessionId"
     New-Item -ItemType Directory -Path $SessionDirectory -Force | Out-Null
@@ -116,13 +161,27 @@ try {
     $status = Get-Content -LiteralPath $readyPath -Raw | ConvertFrom-Json
     if ($status.status -eq 'already_running') {
         Write-Host 'GameGPT est deja lance. Gardez sa premiere fenetre ouverte.'
-        if (-not $NoBrowser) { Start-Process $gameUrl }
+        Write-Host "Adresse du jeu : $gameUrl" -ForegroundColor Green
+        if ($Browser -and -not $NoBrowser) { Start-Process $gameUrl }
     } else {
         $armed = $true
         Write-Host ''
         Write-Host 'GAMEGPT - DEMARRAGE LOCAL' -ForegroundColor Yellow
         Write-Host 'Fermer cette fenetre arrete le jeu et conserve la sauvegarde.'
         Write-Host ''
+        # Regenerate the lightened borders (under a second) before the image copies public/data.
+        # Optional: without Node.js or project dependencies, the current map files are used as they are.
+        $nodePath = (Get-Command node.exe -ErrorAction SilentlyContinue).Source
+        if ($nodePath -and (Test-Path -LiteralPath (Join-Path $projectRoot 'node_modules\mapshaper'))) {
+            Write-Host 'Generation de la carte allegee...' -ForegroundColor Cyan
+            Push-Location $projectRoot
+            try {
+                & $nodePath 'scripts/halve-borders.mjs'
+                if ($LASTEXITCODE -ne 0) { Write-Warning 'Carte non regeneree : les fichiers actuels sont conserves.' }
+            } finally { Pop-Location }
+        } else {
+            Write-Host 'Node.js ou les dependances du projet sont absents : carte actuelle conservee.'
+        }
         # Rebuild both services on each new session; Docker keeps unchanged layers cached.
         # A failed build stops startup rather than opening outdated images.
         Write-Host 'Compilation du jeu et du moteur Rust (cache Docker conserve)...' -ForegroundColor Cyan
@@ -135,12 +194,12 @@ try {
                 $health = Invoke-RestMethod "${gameUrl}api/health" -TimeoutSec 2
                 if ($health.status -eq 'ok') { break }
             } catch { }
-            if ((Get-Date) -ge $deadline) { throw 'Le moteur ne repond pas sur le port 8080.' }
+            if ((Get-Date) -ge $deadline) { throw "Le moteur ne repond pas sur le port $gamePort." }
             Start-Sleep -Milliseconds 500
         }
-        if (-not $NoBrowser) { Start-Process $gameUrl }
+        if ($Browser -and -not $NoBrowser) { Start-Process $gameUrl }
         Write-Host ''
-        Write-Host "Jeu ouvert : $gameUrl" -ForegroundColor Green
+        Write-Host "Jeu pret : ouvrez $gameUrl dans votre navigateur" -ForegroundColor Green
         Write-Host 'Gardez cette fenetre ouverte pendant la partie.'
         Write-Host 'Fermez-la, ou appuyez sur Entree, pour quitter le jeu.'
         if ($Headless) { while (-not $watchdog.HasExited) { Start-Sleep -Seconds 1 } }

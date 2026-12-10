@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type {EconomicPolicy, EconomyView} from './economy';
+import {setGameStart,type EconomicPolicy,type EconomyView} from './economy';
 import type {NationView,NationAction} from './nation';
 export type PlayableCountry = { code: string; name: string; continent: string; population: number; feature_id: number };
 export type Leader = {name:string;title:string;fictional:boolean;description:string};
 /** Titre affiché du dirigeant, sans la mention « du scénario » des anciens moteurs. */
 export const leaderTitle=(title?:string|null)=>(title||'Chef de l’État').replace(/\s+du scénario$/,'');
-export type GameSnapshot = { engine_id: string; has_game: boolean; country: PlayableCountry | null;leader?:Leader|null; date: string; elapsed_hours: number; running: boolean; speed: number; revision: number; saved: boolean;saving?:boolean;last_saved_hour?:number|null; persistence_error: string | null; idle_paused: boolean;save_slot?:{id:string;name:string};economy:EconomyView|null;nation?:NationView|null };
+export type GameSnapshot = { engine_id: string; has_game: boolean;start_date?: string; country: PlayableCountry | null;leader?:Leader|null; date: string; elapsed_hours: number; running: boolean; speed: number; revision: number; saved: boolean;saving?:boolean;last_saved_hour?:number|null; persistence_error: string | null; idle_paused: boolean;save_slot?:{id:string;name:string};economy:EconomyView|null;nation?:NationView|null };
 export const speeds = [1, 6, 24, 168];
 /** Une partie enregistrée : description légère renvoyée par le moteur, sans l’état complet. */
 export type SaveEntry = { id: string; name: string; country: PlayableCountry | null; date: string; elapsed_hours: number; saved_at: string | null; active?: boolean; compatible?: boolean };
@@ -36,7 +36,7 @@ export function useGame() {
   const etag=useRef('');
   const accept = useCallback((next: GameSnapshot) => {
     if (next.engine_id !== engine.current) { engine.current = next.engine_id; latest.current = -1; }
-    if (next.revision >= latest.current) { latest.current = next.revision; setGame(previous=>previous?.engine_id===next.engine_id&&previous.revision===next.revision&&previous.saved===next.saved&&previous.saving===next.saving&&previous.last_saved_hour===next.last_saved_hour&&previous.persistence_error===next.persistence_error&&previous.idle_paused===next.idle_paused?previous:next); }
+    if (next.revision >= latest.current) { latest.current = next.revision; setGameStart(next.start_date); setGame(previous=>previous?.engine_id===next.engine_id&&previous.revision===next.revision&&previous.saved===next.saved&&previous.saving===next.saving&&previous.last_saved_hour===next.last_saved_hour&&previous.persistence_error===next.persistence_error&&previous.idle_paused===next.idle_paused?previous:next); }
   }, []);
   useEffect(() => {
     const abort = new AbortController(); let timer: ReturnType<typeof setTimeout>;
@@ -66,7 +66,7 @@ export function useGame() {
     finally { setBusy(false); }
   }, [accept]);
   const control=useCallback((action:string,speed?:number)=>request('/api/game/control',{action,speed}),[request]);
-  const newGame=useCallback((country:string)=>request('/api/game/new',{country}),[request]);
+  const newGame=useCallback((country:string,scenario?:string)=>request('/api/game/new',{country,scenario}),[request]);
   const enact=useCallback((policy:EconomicPolicy,expected_version:number)=>request('/api/economy/policy',{policy,expected_version}),[request]);
   const act=useCallback((action:NationAction)=>request('/api/nation/action',action),[request]);
   const loadSave=useCallback((id:string)=>request('/api/saves/load',{id}),[request]);

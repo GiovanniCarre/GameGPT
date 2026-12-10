@@ -80,7 +80,10 @@ impl Operations{
     pub(crate) fn tick_industry(&mut self,n:&mut Nation,e:&mut Economy,hour:u64){
         self.territory_impacts(n,e);
         if hour%24!=0{return;}
-        let player=e.profile.code.clone();for impact in &self.territorial_impacts{if impact.country!=player{if let Some(r)=n.relations.iter_mut().find(|r|r.code==impact.country){r.debt+=impact.unavailable_output*r.revenue_ratio/100./365.;}}}
+        let player=e.profile.code.clone();
+        // Matériel détruit : son remplacement pèse sur les finances publiques de chaque pays.
+        for (country,bill) in std::mem::take(&mut self.war_bills){if bill<=0.{continue;}if country==player{e.transfer(bill);}else if let Some(r)=n.relations.iter_mut().find(|r|r.code==country){r.debt+=bill;}}
+        for impact in &self.territorial_impacts{if impact.country!=player{if let Some(r)=n.relations.iter_mut().find(|r|r.code==impact.country){r.debt+=impact.unavailable_output*r.revenue_ratio/100./365.;}}}
         for city in &mut self.cities{if city.damage>0.&&!self.battles.iter().any(|b|b.city==city.id&&b.status=="active")&&city.controller()==city.country{let speed=if city.country==player{(e.services[6]/100.).clamp(0.1,1.5)*if e.credit_blocked{0.2}else{1.}}else{0.8};let restored=city.damage.min(0.08*speed);city.damage-=restored;if city.country==player{e.transfer(restored*city.population*0.00002);}else if let Some(r)=n.relations.iter_mut().find(|r|r.code==city.country){r.debt+=restored*city.population*0.00002;}}}
         for i in 0..self.factories.len(){let f=self.factories[i].clone();self.factories[i].last_output=0.;if !["missiles","interceptors"].contains(&f.resource.as_str())||!f.enabled||f.ready_hour>hour{continue;}
             let legal=n.controls.iter().find(|c|c.region_id==f.region_id).map(|c|&c.owner).unwrap_or(&f.country);

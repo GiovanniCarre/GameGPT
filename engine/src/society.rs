@@ -35,7 +35,7 @@ impl Society{
             if !policy.valid(){return Err("Subventions, allègements ou protections hors limites.");}
             if n.institutions.government!="active"{return Err("Un gouvernement investi est requis pour déposer une réforme sociale.");}
             if self.reform.as_ref().is_some_and(|r|["pending","executive_pending"].contains(&r.status.as_str())){return Err("Une réforme sociale attend déjà son vote.");}
-            if n.counterpowers.regime=="empire"{self.policy=policy.clone();self.reform=Some(Reform{policy,vote_hour:hour,status:"adopted".into(),yes:0,no:0});return Ok("Réforme sociale adoptée par l’exécutif ; la population et les syndicats continuent de réagir.".into());}
+            if n.counterpowers.autocratic(){self.policy=policy.clone();self.reform=Some(Reform{policy,vote_hour:hour,status:"adopted".into(),yes:0,no:0});return Ok("Réforme sociale adoptée par l’exécutif ; la population et les syndicats continuent de réagir.".into());}
             self.reform=Some(Reform{policy,vote_hour:hour+72,status:"pending".into(),yes:0,no:0});
             Ok("Réforme industrielle et sociale déposée : vote parlementaire dans 72 heures. Les paramètres actifs restent en vigueur jusqu’à l’adoption.".into())
         },
@@ -58,7 +58,7 @@ impl Society{
             else if dt>0.&&hour>=r.vote_hour{
                 let aid=r.policy.sectors.iter().map(|s|s.subsidy).sum::<f64>()+r.policy.childcare;
                 let protection=r.policy.bargaining-self.policy.bargaining;
-                for p in &n.parties{let alignment=match p.id.as_str(){"social"=>aid*8.+protection*0.3-(100.-r.policy.minimum_wage).max(0.)*0.5,"territory"=>r.policy.sectors[0].subsidy*12.,"green"=>r.policy.sectors[1].regulation*0.15,_=>r.policy.sectors[2].tax_relief*0.12-aid*5.};if p.relation+(if p.coalition{40.}else{-10.})+alignment>=25.{r.yes+=p.seats;}else{r.no+=p.seats;}}
+                for p in &n.parties{let alignment=match p.id.as_str(){"social"=>aid*8.+protection*0.3-(100.-r.policy.minimum_wage).max(0.)*0.5,"territory"=>r.policy.sectors[0].subsidy*12.,_=>r.policy.sectors[2].tax_relief*0.12-aid*5.};if p.relation+(if p.coalition{40.}else{-10.})+alignment>=25.{r.yes+=p.seats;}else{r.no+=p.seats;}}
                 let passed=r.yes>=(r.yes+r.no)/2+1;r.status=if passed{"adopted"}else{"rejected"}.into();if passed{self.policy=r.policy.clone();}
                 notes.push(format!("Réforme industrielle et sociale {} : {} voix pour, {} contre.",r.status,r.yes,r.no));
             }

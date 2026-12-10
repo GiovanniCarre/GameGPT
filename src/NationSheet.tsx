@@ -43,10 +43,10 @@ export function NationSheet({game,capital,close,openGovernment,openConstitution,
   const totalSeats=parties.reduce((s,p)=>s+p.seats,0);
   const coalitionSeats=coalition.reduce((s,p)=>s+p.seats,0);
   const removed=inst?.president==='removed';
-  const empire=cp?.regime==='empire';
+  const empire=['dictatorship','empire'].includes(cp?.regime||'');
   const leaderName=game.leader?.name||'Président';
   const population=n?.demography.population??e?.profile.population??0;
-  const government=removed?'Mandat terminé':empire?'Exécutif impérial · Assemblée suspendue':inst?.government==='caretaker'?'Gouvernement démissionnaire · affaires courantes':'Gouvernement en fonction';
+  const government=removed?'Mandat terminé':empire?(cp?.regime==='empire'?'Exécutif impérial':'Dictature')+' · Assemblée suspendue':inst?.government==='caretaker'?'Gouvernement démissionnaire · affaires courantes':'Gouvernement en fonction';
   const stats:[string,string][]=[
     ['Population',decimal(population,0)],
     ...(e?[['PIB',money(e.gdp,e.profile.currency)] as [string,string],['Dette publique',`${decimal(e.debt_ratio,1)} % du PIB`] as [string,string]]:[]),

@@ -1,10 +1,10 @@
-import {BookOpen,ShieldCheck,Flag,Heart,Users,Scale,Truck,Lightbulb,Leaf,Info} from 'lucide-react';
+import {BookOpen,ShieldCheck,Flag,Heart,Users,Scale,Truck,Lightbulb,Info} from 'lucide-react';
 import {decimal,money,type Accounts,type EconomicPolicy,type EconomyView} from './economy';
 import {PolicySlider} from './PolicySlider';
 import {distributePriority,referenceAllocations,sectors,type Sector} from './sectors';
 import type {Presidency} from './nation';
 
-export const sectorIcons={education:BookOpen,police:ShieldCheck,military:Flag,health:Heart,social:Users,justice:Scale,infrastructure:Truck,research:Lightbulb,environment:Leaf};
+export const sectorIcons={education:BookOpen,police:ShieldCheck,military:Flag,health:Heart,social:Users,justice:Scale,infrastructure:Truck,research:Lightbulb};
 
 export function MinistryOverview({economy,policy,change,accounts,open}:{economy:EconomyView;policy:EconomicPolicy;change:(next:EconomicPolicy)=>void;accounts:Accounts|null;open:(index:number)=>void}) {
   return <>

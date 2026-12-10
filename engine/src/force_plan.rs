@@ -17,7 +17,7 @@ pub struct ForcePlan{
 }
 impl ForcePlan{
     pub(crate) fn valid(&self)->bool{
-        self.reference.len()<=6&&self.targets.len()<=6&&self.garrisons.len()<=4096&&self.outputs.len()<=6&&self.buffers.len()<=6
+        self.reference.len()<=6&&self.targets.len()<=6&&self.garrisons.len()<=crate::divisions::MAX_GROUPS&&self.outputs.len()<=6&&self.buffers.len()<=6
         &&self.recruitment_output.is_finite()&&self.recruitment_buffer.is_finite()&&self.recruitment_buffer>=0.&&self.outputs.values().chain(self.buffers.values()).all(|v|v.is_finite()&&*v>=0.)
         &&self.reference.iter().chain(self.targets.iter()).all(|t|MATERIALS.contains(&t.kind.as_str()))
     }
@@ -158,7 +158,7 @@ impl Operations{
         if hour%720==0{self.assign_garrisons(n,e,hour);}
     }
     fn create_planned_group(&mut self,n:&Nation,e:&Economy,branch:&str,personnel:f64,hour:u64)->bool{
-        if self.groups.len()>=4096{return false;}
+        if self.groups.len()>=crate::divisions::MAX_GROUPS{return false;}
         let Some(base)=self.bases.iter().find(|b|b.country==e.profile.code&&b.health>0.&&b.ready_hour<=hour&&n.controls.iter().find(|c|c.region_id==b.region_id).is_none_or(|c|c.owner==e.profile.code)&&!self.cities.iter().any(|c|c.region_id==b.region_id&&c.controller()!=e.profile.code)).cloned()else{return false;};
         let id=self.id();self.groups.push(Group{id,country:e.profile.code.clone(),name:format!("{} #{id}",branch_label(branch)),branch:branch.into(),personnel,nominal:personnel,equipment:if branch=="infantry"{equipment(branch,personnel)}else{0.},position:base.position,destination:None,destination_region:None,base_id:base.id,automatic:true,ready_hour:hour+720,cooldown:hour,status:"training".into(),attack_target:None,stationed_since:None,movement_history:vec![],organization:1.,ai_plan:None,region_id:base.region_id,route:vec![],progress:0.,attack_zone:None,zone_id:0,destination_zone:None,army:None});
         true

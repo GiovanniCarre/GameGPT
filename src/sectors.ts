@@ -2,13 +2,13 @@ import type {EconomicPolicy} from './economy';
 
 export const referenceAllocations:number[][]=[
   [65,25,10],[60,20,20],[35,35,30],[50,25,25],[55,30,15],
-  [45,40,15],[45,35,20],[45,35,20],[45,35,20],
+  [45,40,15],[45,35,20],[45,35,20],
 ];
 export function policyDraft(policy:EconomicPolicy):EconomicPolicy {
   return {...structuredClone(policy),custom_taxes:structuredClone(policy.custom_taxes||[]),sector_allocations:structuredClone(policy.sector_allocations||referenceAllocations)};
 }
 export type Sector = {
-  index:number;title:string;minister:string;icon:'education'|'police'|'military'|'health'|'social'|'justice'|'infrastructure'|'research'|'environment';
+  index:number;title:string;minister:string;icon:'education'|'police'|'military'|'health'|'social'|'justice'|'infrastructure'|'research';
   mission:string;programs:[string,string,string];descriptions:[string,string,string];
   impact:string;delay:string;benchmark:string;
 };
@@ -45,10 +45,6 @@ export const sectors:Sector[]=[
     programs:['Recherche publique','Innovation industrielle','Formation et transfert technologique'],
     descriptions:['Laboratoires, recherche de long terme et moyens scientifiques.','Projets d’innovation, moyens industriels et développement.','Diffusion des connaissances et compétences techniques.'],
     impact:'Les capacités de recherche contribuent progressivement à la productivité. Les programmes s’ajustent sur plusieurs années.',delay:'Ajustement des capacités : 1,5 à 3 ans.',benchmark:'Capacité d’innovation'},
-  {index:8,title:'Écologie',minister:'Sacha Doreval',icon:'environment',mission:'Choisir les priorités de transition et de protection du milieu.',
-    programs:['Énergies renouvelables','Efficacité énergétique','Eau et biodiversité'],
-    descriptions:['Moyens de développement et de soutien des renouvelables.','Rénovation et moyens d’amélioration de l’efficacité énergétique.','Gestion de l’eau, protection des milieux et biodiversité.'],
-    impact:'Les moyens de chaque programme suivent les budgets. Les indices décrivent des capacités de politique publique ; l’efficacité énergétique agit sur la demande électrique, et les émissions sont calculées à partir du mix de production.',delay:'Ajustement des capacités : environ 6 mois.',benchmark:'Capacité environnementale'},
 ];
 export function sectorTab(index:number) {const position=sectors.findIndex(sector=>sector.index===index);return position<0?2:7+position;}
 

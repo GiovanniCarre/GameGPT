@@ -1,22 +1,24 @@
-/* Écran titre : océan de la carte état-major en fond, globe animé à droite,
-   panneau clair aux couleurs de la charte (fond clair, marine, accent or). */
+/* Écran titre : la Terre vue depuis l’orbite au lever du soleil, titre et menu centrés au-dessus.
+   Les sous-écrans gardent le panneau clair aux couleurs de la charte. */
 .launch-screen{position:fixed;inset:0;z-index:90;overflow:hidden;color:var(--color-surface);font-family:var(--font-body);
-  background:radial-gradient(ellipse at 70% 50%,color-mix(in srgb,var(--color-primary-secondary) 45%,transparent),transparent 60%),var(--color-primary-dark);
+  background:radial-gradient(ellipse at 62% 75%,#13283c 0%,#08111c 45%,#03060b 100%);
   animation:launch-in .9s ease both}
 .launch-screen.leaving{animation:launch-out .45s ease forwards;pointer-events:none}
 @keyframes launch-in{from{opacity:0}to{opacity:1}}
 @keyframes launch-out{to{opacity:0;transform:scale(1.03)}}
 @keyframes launch-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
 .launch-globe{position:absolute;inset:0;width:100%;height:100%}
-.launch-shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,color-mix(in srgb,var(--color-primary-dark) 70%,transparent) 0%,transparent 55%)}
+.launch-shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,color-mix(in srgb,#000 35%,transparent) 0%,transparent 45%),radial-gradient(ellipse at 50% 40%,transparent 50%,color-mix(in srgb,#000 50%,transparent) 100%)}
 
 /* Panneau principal, centré verticalement. */
-.launch-content{position:relative;z-index:1;height:100%;display:flex;align-items:center;padding:32px 7vw 64px;box-sizing:border-box}
+.launch-content{position:relative;z-index:1;height:100%;display:flex;align-items:center;padding:40px 7vw 72px;box-sizing:border-box}
 .launch-card{width:min(420px,100%);max-height:100%;overflow:auto;box-sizing:border-box;display:flex;flex-direction:column;gap:20px;padding:26px 26px 22px;
   color:var(--color-primary);background:var(--color-background);border:1px solid var(--color-border);border-top:3px solid var(--color-accent);border-radius:var(--radius-card);
   box-shadow:0 24px 60px color-mix(in srgb,#000 45%,transparent);animation:launch-rise .7s .1s cubic-bezier(.2,.8,.2,1) both;scrollbar-width:thin}
 
-.launch-title{display:flex;align-items:center;gap:16px;padding-bottom:18px;border-bottom:1px solid var(--color-border)}
+/* Annule la règle globale « header » (barre sombre de 76 px du jeu) pour l’en-tête de la carte. */
+.launch-title{display:flex;align-items:center;justify-content:flex-start;gap:16px;height:auto;flex:none;padding:0 0 18px;background:none;color:inherit;position:static;z-index:auto;border-bottom:1px solid var(--color-border)}
+.launch-name small{line-height:1.4}
 .launch-emblem{flex:none;display:grid;place-items:center;width:56px;height:56px;border-radius:var(--radius-card);color:var(--color-accent-light);background:var(--color-primary)}
 .launch-name{display:flex;flex-direction:column;min-width:0}
 .launch-name small{font-size:10px;font-weight:600;letter-spacing:2px;text-transform:uppercase;color:var(--color-accent-dark)}
@@ -24,19 +26,59 @@
 .launch-name h1 b{color:var(--color-accent)}
 .launch-name p{margin:0;font-size:13px;color:var(--color-text-muted)}
 
-/* Menu principal. */
-.launch-menu{display:flex;flex-direction:column;gap:8px}
-.launch-menu button{display:flex;align-items:center;gap:14px;width:100%;padding:12px 16px;text-align:left;cursor:pointer;color:var(--color-primary);font:600 15px var(--font-title);
-  border-radius:var(--radius-control);border:1px solid var(--color-border);background:var(--color-surface);transition:transform .15s,background .15s,border-color .15s;animation:launch-rise .5s cubic-bezier(.2,.8,.2,1) both}
-.launch-menu button:nth-child(1){animation-delay:.3s}.launch-menu button:nth-child(2){animation-delay:.36s}.launch-menu button:nth-child(3){animation-delay:.42s}.launch-menu button:nth-child(4){animation-delay:.48s}.launch-menu button:nth-child(5){animation-delay:.54s}.launch-menu button:nth-child(6){animation-delay:.6s}
-.launch-menu button svg{flex:none;color:var(--color-accent-dark)}
-.launch-menu button small{display:block;margin-top:2px;font:400 11px var(--font-body);color:var(--color-text-muted)}
-.launch-menu button:hover:not(:disabled),.launch-menu button:focus-visible{transform:translateX(4px);border-color:var(--color-accent);background:color-mix(in srgb,var(--color-accent-pale) 35%,var(--color-surface));outline:none}
-.launch-menu button.primary{color:var(--color-surface);background:var(--color-primary);border-color:var(--color-primary)}
-.launch-menu button.primary svg{color:var(--color-accent-light)}
-.launch-menu button.primary small{color:color-mix(in srgb,var(--color-surface) 70%,transparent)}
-.launch-menu button.primary:hover:not(:disabled),.launch-menu button.primary:focus-visible{background:var(--color-primary-secondary);border-color:var(--color-accent)}
-.launch-menu button:disabled{opacity:.45;cursor:wait}
+/* Vue principale : composition centrée au-dessus de l’horizon terrestre. */
+.launch-screen{--launch-display:'Bahnschrift','DIN Alternate','DIN Condensed','Arial Narrow',var(--font-title)}
+.launch-screen.view-main .launch-content{justify-content:center;align-items:flex-start;padding-top:max(10vh,56px)}
+.launch-screen.view-achievements .launch-content{justify-content:center}
+.launch-screen.view-achievements .launch-shade{background:color-mix(in srgb,var(--color-primary-dark) 55%,transparent);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px);transition:background .4s}
+.launch-hero{display:flex;flex-direction:column;align-items:center;text-align:center;width:min(960px,100%);
+  transform:translate(calc(var(--mx,0)*-5px),calc(var(--my,0)*-4px));transition:transform .8s cubic-bezier(.2,.8,.2,1)}
+.hero-kicker{display:flex;align-items:center;gap:18px;margin:0;padding-left:.5em;font:600 11px var(--font-body);letter-spacing:.5em;text-transform:uppercase;color:color-mix(in srgb,var(--color-accent-light) 85%,transparent);animation:launch-in 1.2s .2s both}
+.hero-kicker::before,.hero-kicker::after{content:'';width:56px;height:1px;background:linear-gradient(90deg,transparent,var(--color-accent))}
+.hero-kicker::after{background:linear-gradient(90deg,var(--color-accent),transparent)}
+.hero-title{margin:20px 0 0;padding-left:.32em;font:600 clamp(52px,min(8.6vw,13.5vh),136px)/1 var(--launch-display);letter-spacing:.32em;text-transform:uppercase;color:#f3eee2;
+  text-shadow:0 2px 30px color-mix(in srgb,#000 60%,transparent)}
+.hero-title span{display:inline-block;color:inherit;animation:hero-letter 1.6s cubic-bezier(.16,1,.3,1) both}
+.hero-title b{font-weight:inherit;color:var(--color-accent-light)}
+@keyframes hero-letter{from{opacity:0;filter:blur(14px);transform:translateY(.12em) scale(1.08)}to{opacity:1;filter:blur(0);transform:none}}
+.hero-tagline{margin:20px 0 0;font:400 15px var(--font-body);letter-spacing:.08em;color:color-mix(in srgb,var(--color-surface) 62%,transparent);animation:launch-in 1.2s 1.3s both}
+
+/* Bouton principal : cartouche à coins dorés. */
+.hero-cta{position:relative;margin-top:46px;display:flex;flex-direction:column;align-items:center;gap:5px;padding:22px 84px 19px;cursor:pointer;border-radius:0;
+  color:var(--color-accent-light);background:color-mix(in srgb,var(--color-primary-dark) 40%,transparent);border:1px solid color-mix(in srgb,var(--color-accent) 30%,transparent);
+  transition:background .3s,color .3s,border-color .3s;animation:cta-in 1s 1.6s cubic-bezier(.2,.8,.2,1) backwards}
+@keyframes cta-in{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}
+.hero-cta::before{content:'';position:absolute;inset:-6px;pointer-events:none;transition:inset .35s cubic-bezier(.2,.8,.2,1);
+  --c:var(--color-accent);
+  background:linear-gradient(var(--c),var(--c)) top left/16px 2px,linear-gradient(var(--c),var(--c)) top left/2px 16px,
+    linear-gradient(var(--c),var(--c)) top right/16px 2px,linear-gradient(var(--c),var(--c)) top right/2px 16px,
+    linear-gradient(var(--c),var(--c)) bottom left/16px 2px,linear-gradient(var(--c),var(--c)) bottom left/2px 16px,
+    linear-gradient(var(--c),var(--c)) bottom right/16px 2px,linear-gradient(var(--c),var(--c)) bottom right/2px 16px;background-repeat:no-repeat}
+.hero-cta span{padding-left:.3em;font:600 34px/1 var(--launch-display);letter-spacing:.3em;text-transform:uppercase}
+.hero-cta small{font:400 15px var(--font-body);letter-spacing:.06em;color:color-mix(in srgb,var(--color-surface) 60%,transparent)}
+.hero-cta:hover:not(:disabled),.hero-cta:focus-visible{outline:none;color:#fff4dc;border-color:color-mix(in srgb,var(--color-accent) 60%,transparent);
+  background:linear-gradient(180deg,color-mix(in srgb,var(--color-accent) 16%,transparent),color-mix(in srgb,var(--color-accent) 6%,transparent))}
+.hero-cta:hover:not(:disabled)::before,.hero-cta:focus-visible::before{inset:-11px}
+.hero-cta:active:not(:disabled){background:color-mix(in srgb,var(--color-accent) 24%,transparent)}
+.hero-cta:disabled{opacity:.35;cursor:wait}
+
+/* Rangée secondaire : petites capitales, soulignement qui s’ouvre depuis le centre. */
+.launch-menu{display:flex;flex-wrap:wrap;justify-content:center;gap:10px 56px;margin-top:40px}
+.launch-menu button{position:relative;padding:7px 0 7px .22em;background:none;border:0;border-radius:0;cursor:pointer;font:600 18px var(--launch-display);letter-spacing:.2em;text-transform:uppercase;
+  color:color-mix(in srgb,var(--color-surface) 66%,transparent);transition:color .25s;animation:launch-in .9s ease backwards}
+.launch-menu button::after{content:'';position:absolute;left:50%;right:50%;bottom:0;height:1px;background:var(--color-accent);transition:left .3s,right .3s}
+.launch-menu button small{position:absolute;top:100%;left:50%;margin-top:8px;transform:translate(-50%,-4px);white-space:nowrap;font:500 13px var(--font-body);letter-spacing:.06em;text-transform:none;color:var(--color-accent-light);opacity:0;transition:opacity .25s,transform .25s;pointer-events:none}
+.launch-menu button:hover:not(:disabled),.launch-menu button:focus-visible{color:var(--color-surface);outline:none;background:none}
+.launch-menu button:hover:not(:disabled)::after,.launch-menu button:focus-visible::after{left:0;right:0}
+.launch-menu button:hover:not(:disabled) small,.launch-menu button:focus-visible small{opacity:.85;transform:translate(-50%,0)}
+.launch-menu button:disabled{opacity:.3;cursor:wait}
+@media(max-height:760px){.launch-screen.view-main .launch-content{padding-top:6vh}.hero-tagline{margin-top:14px}.hero-cta{margin-top:30px}.launch-menu{margin-top:24px}}
+
+/* Dépêche du pied de page. */
+.launch-dispatch{display:flex;align-items:center;gap:12px;min-width:0;max-width:52vw;white-space:nowrap}
+.launch-dispatch b{flex:none;padding:2px 7px;font:700 9px var(--font-body);letter-spacing:.22em;text-transform:uppercase;color:var(--color-accent);border:1px solid color-mix(in srgb,var(--color-accent) 50%,transparent)}
+.launch-dispatch span{overflow:hidden;text-overflow:ellipsis;color:color-mix(in srgb,var(--color-surface) 62%,transparent);animation:dispatch-in .7s cubic-bezier(.2,.8,.2,1) both}
+@keyframes dispatch-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 
 /* Sous-écrans affichés dans le même panneau. */
 .launch-panel{display:flex;flex-direction:column;gap:14px;animation:launch-rise .35s cubic-bezier(.2,.8,.2,1) both}
@@ -79,15 +121,8 @@
 .credits-close:hover,.credits-close:focus-visible{border-color:var(--color-accent);outline:none}
 .credits-close kbd{font:500 10px var(--font-body);padding:2px 5px;border-radius:4px;color:color-mix(in srgb,var(--color-surface) 65%,transparent);border:1px solid color-mix(in srgb,var(--color-surface) 20%,transparent)}
 
-/* Succès dans le panneau clair. */
-.launch-card .achievement-progress{color:var(--color-text-muted)}
-.launch-card .achievement-progress strong{color:var(--color-accent-dark)}
-.launch-card .achievement-progress i{background:var(--color-line)}
-.launch-card .achievement-gallery ul{scrollbar-color:var(--color-border) transparent}
-.launch-card .achievement-gallery li{border-color:var(--color-border);background:var(--color-surface)}
-.launch-card .achievement-gallery li small{color:var(--color-text-muted)}
-.launch-card .achievement-gallery li.unlocked{border-color:var(--color-accent);background:color-mix(in srgb,var(--color-accent-pale) 35%,var(--color-surface))}
-.launch-card .achievement-gallery li.locked .achievement-medal{background:var(--color-surface-muted);color:var(--color-text-muted)}
+/* Succès : carte élargie pour l’arbre de progression. */
+.launch-card.wide{width:min(1280px,100%)}
 
 /* Pied de page sur le fond sombre. */
 .launch-footer{position:absolute;left:7vw;right:7vw;bottom:22px;z-index:1;display:flex;justify-content:space-between;align-items:center;gap:16px;font-size:11px;color:color-mix(in srgb,var(--color-surface) 55%,transparent);animation:launch-in 1s .6s both}
@@ -99,27 +134,13 @@
 @keyframes launch-pulse{50%{opacity:.35}}
 
 @media(max-width:900px){
-  .launch-shade{background:linear-gradient(180deg,transparent 0%,color-mix(in srgb,var(--color-primary-dark) 75%,transparent) 55%)}
   .launch-content{justify-content:center;align-items:flex-end;padding:24px 16px 56px}
   .launch-name h1{font-size:34px}
   .launch-footer{left:16px;right:16px;bottom:16px}
+  .hero-kicker{letter-spacing:.3em;font-size:10px;white-space:nowrap}.hero-kicker::before,.hero-kicker::after{width:24px}
+  .launch-hero{transform:none}.hero-title{font-size:40px;letter-spacing:.2em;padding-left:.2em}.hero-cta{padding:14px 30px 12px}.hero-cta span{font-size:20px}.launch-menu{gap:4px 22px}.launch-dispatch{display:none}
 }
 @media(prefers-reduced-motion:reduce){.launch-screen *,.launch-screen{animation-duration:.01ms!important;animation-iteration-count:1!important}.credits-screen{overflow:auto}.credits-roll{position:relative;animation:none!important;padding:90px 0}}
 
-/* Liste des sauvegardes */
-.save-list{list-style:none;margin:0;padding:0 4px 0 0;display:flex;flex-direction:column;gap:8px;max-height:min(44vh,360px);overflow:auto;scrollbar-width:thin;scrollbar-color:var(--color-border) transparent}
-.save-list li{display:flex;align-items:stretch;gap:6px;animation:launch-rise .35s cubic-bezier(.2,.8,.2,1) both}
-.save-open{flex:1;min-width:0;display:flex;align-items:center;gap:13px;padding:11px 13px;text-align:left;cursor:pointer;color:var(--color-primary);border-radius:var(--radius-control);border:1px solid var(--color-border);background:var(--color-surface);transition:border-color .15s,background .15s,transform .15s}
-.save-open:hover:not(:disabled){transform:translateX(3px);border-color:var(--color-accent)}
-.save-list li.active .save-open{border-color:var(--color-accent);background:color-mix(in srgb,var(--color-accent-pale) 35%,var(--color-surface))}
-.save-flag{font-size:26px;line-height:1;flex:none}
-.save-text{min-width:0;display:flex;flex-direction:column;gap:2px}
-.save-text strong{font:700 14px var(--font-title);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.save-text small{font-size:11px;color:var(--color-text-muted)}
-.save-action{flex:none;width:46px;display:grid;place-items:center;cursor:pointer;color:var(--color-text-muted);border-radius:var(--radius-control);border:1px solid var(--color-border);background:var(--color-surface);font:600 11px var(--font-body);transition:color .15s,border-color .15s,background .15s}
-.save-action:hover:not(:disabled){color:var(--color-accent-dark);border-color:var(--color-accent)}
-.save-action.danger:hover:not(:disabled),.save-action.confirm{color:var(--data-bad);border-color:var(--data-bad);background:color-mix(in srgb,var(--data-bad) 10%,var(--color-surface))}
-.save-open:disabled,.save-action:disabled{opacity:.5;cursor:wait}
+/* Message d’erreur des sous-écrans */
 .launch-error{margin:0;padding:9px 12px;border-radius:var(--radius-control);font-size:12px;line-height:1.5;color:var(--color-primary);background:color-mix(in srgb,var(--data-bad) 12%,var(--color-surface));border:1px solid var(--data-bad)}
-.save-list li.outdated .save-open{opacity:.5;cursor:not-allowed;filter:grayscale(.8)}
-.save-list li.outdated .save-open:hover{transform:none}

@@ -2,6 +2,10 @@ use crate::{operations::{Operations,Treaty},nation::Nation,economy::Economy};
 // Scenario exchange rate, shared with the European accounts; no online price feed.
 fn exchange(amount:f64,from:&str,to:&str)->f64{if from==to{amount}else if from=="EUR"{amount*1.1}else{amount/1.1}}
 fn national_amount(n:&Nation,e:&Economy,code:&str,amount:f64)->f64{let currency=n.relations.iter().find(|r|r.code==code).map(|r|r.currency.as_str()).unwrap_or(e.profile.currency.as_str());exchange(amount,&e.profile.currency,currency)}
+/// Réparations exigibles d'un vaincu, reddition comprise : 10 % de son PIB au plus.
+const MAX_REPARATIONS:f64=0.10;
+/// Trésor national saisi quand un pays est entièrement annexé : part de son PIB versée au vainqueur.
+const PLUNDER_SHARE:f64=0.10;
 impl Operations{
     pub(crate) fn settle_complete_occupations(&mut self,n:&mut Nation,e:&mut Economy,hour:u64){
         let campaigns:Vec<_>=self.campaigns.iter().filter(|c|c.active).cloned().collect();
@@ -89,7 +93,7 @@ impl Operations{
         if !["ceasefire","annex","cede","vassal","reparations","demilitarize"].contains(&terms)||!amount.is_finite()||region_ids.len()>600{return Err("Conditions de paix invalides.");}
         let proposer_pays=(terms=="cede")==(amount>0.);
         let (payer,payer_gdp)=if proposer_pays{(code.as_str(),e.gdp())}else{(target,n.relations.iter().find(|r|r.code==target).map(|r|r.gdp).ok_or("PIB du pays adverse indisponible.")?)};
-        if national_amount(n,e,payer,amount.abs())>payer_gdp*0.5{return Err("Indemnité maximale : 50 % du PIB du pays qui la verse.");}
+        if national_amount(n,e,payer,amount.abs())>payer_gdp*(if proposer_pays{0.5}else{MAX_REPARATIONS}){return Err(if proposer_pays{"Indemnité maximale : 50 % du PIB du pays qui la verse."}else{"Réparations maximales : 10 % du PIB du pays vaincu, même après sa reddition."});}
         if ["annex","cede"].contains(&terms)&&(region_ids.is_empty()||claims.len()!=region_ids.len()||region_ids.iter().collect::<std::collections::BTreeSet<_>>().len()!=region_ids.len()){return Err("Sélectionnez des provinces distinctes présentes dans l’atlas local.");}
         if terms=="reparations"&&amount<=0.{return Err("Indiquez une indemnité positive.");}
         if self.treaties.iter().any(|t|t.status=="pending"&&((t.a==*code&&t.b==target)||(t.b==*code&&t.a==target))){return Err("Une proposition de paix attend déjà sa réponse.");}
@@ -109,6 +113,8 @@ impl Operations{
         let mut t=Treaty{id,result:None,army_limit:None,restriction_until:None,a:a.into(),b:b.into(),proposer:a.into(),terms:"ceasefire".into(),region_ids:vec![],claims:vec![],amount:0.,proposed_hour:hour,answer_hour:hour,status:"accepted".into(),reason:"Cessez-le-feu imposé par une résolution adoptée en sommet international.".into()};
         t.result=Some(self.apply_treaty(n,e,&t,hour));
         n.world.record(hour,a,Some(b),"peace",format!("{a} et {b} acceptent le cessez-le-feu voté au sommet international."));
+        // Même plafond que les autres traités : le plus ancien traité réglé laisse sa place.
+        while self.treaties.len()>=80{let Some(i)=self.treaties.iter().position(|t|!["pending","awaiting_player"].contains(&t.status.as_str()))else{break};self.treaties.remove(i);}
         self.treaties.push(t);
     }
     fn apply_treaty(&mut self,n:&mut Nation,e:&mut Economy,t:&Treaty,hour:u64)->crate::war_reports::PeaceResult{
@@ -141,6 +147,21 @@ impl Operations{
             if winner==e.profile.code{
                 let capacity=n.integrate_annexed_electricity(e,previous_population,previous_real_gdp);
                 if capacity>0.{self.report(hour,None,&winner,format!("Réseau intégré aux territoires annexés : capacité correspondant à {:.1} GW moyens disponibles après pertes, soit 90 % des besoins supplémentaires estimés.",capacity));}
+                // Chaque province annexée résiste : garnison exigée et économie bridée pendant cinq ans au plus.
+                for claim in &claims{
+                    let real=exchange(gdp*claim.share,&currency,&e.profile.currency)/e.price_index;
+                    self.start_integration(e,claim.region_id,claim.name.clone(),loser.clone(),population*claim.share,real,hour);
+                }
+                // Pays entièrement annexé : son trésor national est saisi, 10 % de son PIB versés au vainqueur.
+                if share>=0.99{
+                    let loot=exchange(gdp*PLUNDER_SHARE,&currency,&e.profile.currency);
+                    e.transfer(-loot);
+                    self.report(hour,None,&winner,format!("Trésor national de {loser} saisi : {loot:.0} millions {} versés au budget de l’État.",e.profile.currency));
+                }
+                if !claims.is_empty(){
+                    let (tied,held)=(self.resistance_manpower(),self.integrations.iter().map(|v|v.withheld).sum::<f64>()*e.price_index);
+                    self.report(hour,None,&winner,format!("Résistance dans les territoires annexés : garnison exigée d’environ {tied:.0} soldats et {held:.1} millions de production perdus par an au départ. Les divisions libres hors armée s’y rendent automatiquement. Bien gardée, la résistance s’éteint en cinq ans au plus ; sans garnison suffisante, elle remonte."));
+                }
             }
             for claim in &claims{if !n.controls.iter().any(|c|c.region_id==claim.region_id){n.controls.push(crate::nation::Control{region_id:claim.region_id,name:claim.name.clone(),original:winner.clone(),owner:winner.clone(),occupied:false});}}
             for b in &mut self.bases{if t.region_ids.contains(&b.region_id){b.country=winner.clone();}}
@@ -189,10 +210,10 @@ impl Operations{
                 "cede"=>true,
                 "vassal"=>capitulated||score>=75.,
                 "demilitarize"=>capitulated||score>=55.,
-                _=>{let gdp=n.relations.iter().find(|r|r.code==*loser).map(|r|r.gdp).unwrap_or_else(||e.gdp());(capitulated||score>=25.||(score>=10.&&fatigue>=65.))&&national_amount(n,e,loser,t.amount)<=gdp*0.5}
+                _=>{let gdp=n.relations.iter().find(|r|r.code==*loser).map(|r|r.gdp).unwrap_or_else(||e.gdp());(capitulated||score>=25.||(score>=10.&&fatigue>=65.))&&national_amount(n,e,loser,t.amount)<=gdp*MAX_REPARATIONS}
             };
             let opponent_pays=t.amount!=0.&&((t.terms=="cede")!=(t.amount>0.));
-            let accepted=accepted&&(!opponent_pays||{let gdp=n.relations.iter().find(|r|r.code==*loser).map(|r|r.gdp).unwrap_or_else(||e.gdp());national_amount(n,e,loser,t.amount.abs())<=gdp*0.5&&(capitulated||score>=25.||(score>=10.&&fatigue>=65.))});
+            let accepted=accepted&&(!opponent_pays||{let gdp=n.relations.iter().find(|r|r.code==*loser).map(|r|r.gdp).unwrap_or_else(||e.gdp());national_amount(n,e,loser,t.amount.abs())<=gdp*MAX_REPARATIONS&&(capitulated||score>=25.||(score>=10.&&fatigue>=65.))});
             self.treaties[i].status=if accepted{"accepted"}else{"refused"}.into();
             self.treaties[i].reason=format!("{} Avantage territorial : {score:.0}/100 ; épuisement adverse : {fatigue:.0}/100 ; population demandée : {:.1} % ; forces opérationnelles adverse / proposant : {:.0} / {:.0}.",if accepted{"Conditions acceptées : fin des combats."}else{"Demande refusée : pertes, fatigue, forces et territoires demandés ne justifient pas ces conditions."},territorial_share*100.,defending_power,attacking_power);
             if accepted{let accepted=self.treaties[i].clone();let result=self.apply_treaty(n,e,&accepted,hour);self.treaties[i].result=Some(result);}else{let refused=self.treaties[i].clone();let result=self.peace_result(&refused,n,e,hour,Some(self.peace_population(&refused,n,e)));self.treaties[i].result=Some(result);self.report(hour,Some(c.id),&t.proposer,format!("Proposition de paix #{} refusée. {}",t.id,self.treaties[i].reason));}
@@ -216,7 +237,7 @@ impl Operations{
             if !own{
                 let people=self.personnel(&code);
                 let at_war=self.campaigns.iter().any(|c|c.active&&(c.a==code||c.b==code));
-                let cost=(people*0.045-gdp*0.015).max(0.)/365.;
+                let cost=(people*0.045*self.cost_scale()-gdp*0.015).max(0.)/365.;
                 let war_cost=if at_war{(gdp*0.0035+people*0.02)/365.}else{0.};
                 let workforce_cost=n.relations.iter().find(|r|r.code==code).map(|r|gdp*(people/r.population.max(1.)).clamp(0.,0.03)*0.6*(r.revenue_ratio/100.).clamp(0.,1.)/365.).unwrap_or(0.);
                 let premium=if self.finances[i].penalty_until>hour{debt*0.04/365.}else{0.};

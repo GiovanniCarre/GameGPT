@@ -1,0 +1,136 @@
+/* ---- Barre du haut, façon jeu de grande stratégie ----
+   Deux bandes sombres collées au bord haut, la carte reste visible entre elles :
+   indicateurs du pays (icône + valeur, détail au survol) à gauche, date et temps de jeu à droite.
+   Les onglets de gestion sont accrochés sous la bande, à gauche.
+   Chargé en dernier : surcharge les anciens styles de la barre et du dock du bas. */
+.immersive-game .game-topbar{inset:0 0 auto 0;display:flex;justify-content:space-between;align-items:flex-start;gap:0;pointer-events:none}
+.immersive-game .game-topbar.with-emblem{left:84px}
+.immersive-game .game-topbar>*{pointer-events:auto}
+/* Les bandes : seulement sous les indicateurs (à gauche) et sous le temps (à droite), pas sur toute la largeur. */
+.immersive-game .topbar-row,.immersive-game .time-bar{
+  background:linear-gradient(180deg,color-mix(in srgb,var(--color-primary) 92%,#fff 8%),var(--color-primary-dark));
+  border-bottom:1px solid color-mix(in srgb,var(--color-accent) 55%,transparent);box-shadow:0 3px 12px color-mix(in srgb,#000 45%,transparent)}
+.immersive-game .topbar-row{width:max-content;border-right:1px solid color-mix(in srgb,var(--color-accent) 35%,transparent);border-radius:0 0 8px 0}
+/* Fenêtre de gestion ouverte : la barre reste au-dessus de son voile pour changer d’onglet directement. */
+.immersive-game:has(.game-modal-shade) .game-topbar{z-index:61}
+/* Sous-menu ou bulle ouverts : au-dessus des annonces de succès (z-index 95). */
+.immersive-game .game-topbar:has(.dock-item.expanded,.nation-stat:hover,.nation-stat:focus-visible){z-index:96}
+.immersive-game .topbar-left{display:flex;flex-direction:column;align-items:flex-start;gap:0;min-width:0;flex:1 1 auto;pointer-events:none}
+.immersive-game .topbar-left>*{pointer-events:auto}
+.immersive-game .topbar-row{display:flex;align-items:center;height:38px;min-width:0;max-width:100%;box-sizing:border-box}
+.immersive-game .topbar-row .cabinet-shortcut{margin:0 0 0 6px;padding:5px 8px}
+
+/* Indicateurs du pays */
+.immersive-game .nation-bar{display:flex;align-items:center;height:38px;min-width:0;padding:0;background:none;border:0;box-shadow:none}
+.immersive-game .topbar-menu{display:grid;place-items:center;width:38px;height:38px;padding:0;border:0;border-right:1px solid color-mix(in srgb,var(--color-surface) 10%,transparent);background:transparent;color:var(--color-border);border-radius:0}
+.immersive-game .topbar-menu:hover{background:color-mix(in srgb,var(--color-surface) 8%,transparent);color:var(--color-surface)}
+.immersive-game .nation-bar .country-menu-button{height:38px;padding:0 12px;gap:7px;border-radius:0;font:600 13px/1 var(--font-body);color:var(--color-surface);white-space:nowrap}
+.nation-stats{display:flex;align-items:center;height:38px;margin:0;padding:0;list-style:none}
+.nation-stat{position:relative;display:flex;align-items:center;gap:6px;height:100%;padding:0 11px;cursor:default;outline:none;
+  border-right:1px solid color-mix(in srgb,var(--color-surface) 8%,transparent)}
+.nation-stat:hover,.nation-stat:focus-visible{background:color-mix(in srgb,var(--color-surface) 7%,transparent)}
+.nation-stat>svg{flex:none;color:var(--color-accent-light)}
+.nation-stat>b{font:600 13px/1 var(--font-body);font-variant-numeric:tabular-nums;color:var(--color-surface);white-space:nowrap}
+.nation-stat.good>b{color:#8fcfa4}
+.nation-stat.bad>b{color:#f08a7e}
+.nation-stat.bad>svg{color:#f08a7e}
+/* Bulle de détail */
+.stat-tip{display:none;position:absolute;top:calc(100% + 4px);left:0;z-index:70;width:max-content;max-width:250px;padding:8px 10px;
+  background:var(--color-primary-dark);border:1px solid color-mix(in srgb,var(--color-accent) 50%,transparent);border-radius:6px;box-shadow:0 8px 22px color-mix(in srgb,#000 50%,transparent)}
+.stat-tip strong{display:block;font:600 12px/1.3 var(--font-body);color:var(--color-surface)}
+.stat-tip small{display:block;margin-top:3px;font-size:11px;line-height:1.4;color:var(--color-border);white-space:normal}
+.nation-stat:hover .stat-tip,.nation-stat:focus-visible .stat-tip{display:block}
+
+/* Onglets de gestion, accrochés sous la bande */
+.immersive-game .map-dock.top{position:relative;inset:auto;display:flex;align-items:stretch;height:32px;width:max-content;max-width:100%;margin:0;padding:0 3px;gap:0;z-index:auto;box-sizing:border-box;
+  background:color-mix(in srgb,var(--color-primary-dark) 94%,transparent);border:1px solid color-mix(in srgb,var(--color-accent) 35%,transparent);border-top:0;border-left:0;
+  border-radius:0 0 8px 0;box-shadow:0 4px 12px color-mix(in srgb,#000 35%,transparent);color:var(--color-surface-muted)}
+.immersive-game .map-dock.top .dock-item{flex:none;min-width:0}
+.immersive-game .map-dock.top .dock-main{flex-direction:row;gap:6px;height:100%;padding:0 11px;border-radius:0;font:600 12px/1 var(--font-body);color:var(--color-surface-muted);background:transparent;box-shadow:none;white-space:nowrap}
+.immersive-game .map-dock.top .dock-main>svg:first-child{color:var(--color-accent-light)}
+.immersive-game .map-dock.top .dock-main>svg:last-child{position:static;width:11px;opacity:.45;display:block}
+.immersive-game .map-dock.top .dock-main>span{font-size:12px;line-height:1}
+.immersive-game .map-dock.top .dock-main:hover:not(:disabled),.immersive-game .map-dock.top .dock-item.expanded .dock-main{background:color-mix(in srgb,var(--color-surface) 8%,transparent);color:var(--color-surface)}
+.immersive-game .map-dock.top .dock-main.active{background:color-mix(in srgb,var(--color-accent) 18%,transparent);color:var(--color-accent-pale);box-shadow:inset 0 -2px 0 var(--color-accent)}
+/* Sous-menus : collés sous l’onglet, vers le bas */
+.immersive-game .map-dock.top .dock-submenu,.immersive-game .map-dock.top .dock-item:nth-last-child(-n+3) .dock-submenu{top:100%;bottom:auto;left:0;right:auto;max-height:calc(100dvh - 100px);
+  border-top:2px solid var(--color-accent);border-bottom:1px solid var(--color-border);border-radius:0 0 var(--radius-card) var(--radius-card);box-shadow:var(--shadow-float);z-index:5}
+
+/* Temps de jeu, en haut à droite : date, lecture/pause, accélération ×6 */
+.immersive-game .time-bar{flex:none;display:flex;align-items:center;gap:4px;height:38px;padding:0 6px 0 14px;border:0;border-left:1px solid color-mix(in srgb,var(--color-accent) 35%,transparent);border-bottom:1px solid color-mix(in srgb,var(--color-accent) 55%,transparent);border-radius:0 0 0 8px;box-sizing:border-box}
+.immersive-game .time-bar .game-calendar{display:flex;align-items:baseline;gap:7px;min-width:0;padding:0 8px 0 0;border:0;white-space:nowrap;cursor:default}
+.immersive-game .time-bar .game-calendar strong{font:600 13px/1 var(--font-body);color:var(--color-surface)}
+.immersive-game .time-bar .game-calendar b{font:600 13px/1 ui-monospace,monospace;color:var(--color-accent-light);margin:0}
+.immersive-game .time-bar .time-button{display:grid;place-items:center;min-height:28px;height:28px;width:30px;padding:0;border-radius:5px;border:1px solid transparent;background:color-mix(in srgb,#000 22%,transparent);color:var(--color-surface)}
+.immersive-game .time-bar .time-button:hover:not(:disabled){background:color-mix(in srgb,var(--color-surface) 12%,transparent)}
+.immersive-game .time-bar .play-button:not(.running){background:var(--color-accent);color:var(--color-primary-dark)}
+.immersive-game .time-bar .fast-button.active{background:color-mix(in srgb,var(--color-accent) 28%,transparent);border-color:var(--color-accent);color:var(--color-accent-pale)}
+.immersive-game .time-bar .time-button:disabled{opacity:.45}
+
+/* Menu Échap */
+.pause-shade{position:fixed;inset:0;z-index:120;display:grid;place-items:center;background:color-mix(in srgb,#000 55%,transparent);backdrop-filter:blur(2px)}
+.pause-menu{display:flex;flex-direction:column;gap:10px;width:min(320px,calc(100vw - 32px));max-height:calc(100dvh - 48px);overflow:auto;padding:18px 20px;box-sizing:border-box;
+  background:var(--color-primary-dark);border:1px solid color-mix(in srgb,var(--color-accent) 50%,transparent);border-top:3px solid var(--color-accent);border-radius:10px;box-shadow:0 18px 50px #000a;color:var(--color-surface-muted);font-size:12px}
+.pause-menu h2{margin:0 0 4px;text-align:center;font:700 18px/1.2 var(--font-display,var(--font-body));letter-spacing:.08em;text-transform:uppercase;color:var(--color-surface)}
+.pause-menu>button{width:100%;padding:9px 12px;border-radius:6px;font:600 13px/1 var(--font-body);cursor:pointer}
+.pause-menu .pause-primary{background:var(--color-accent);border:1px solid var(--color-accent);color:var(--color-primary-dark)}
+.pause-menu .pause-secondary{background:transparent;border:1px solid color-mix(in srgb,var(--color-surface) 25%,transparent);color:var(--color-surface)}
+.pause-menu .pause-secondary:hover{background:color-mix(in srgb,var(--color-surface) 8%,transparent)}
+.pause-menu section{padding:10px 12px;border-radius:7px;background:color-mix(in srgb,#000 22%,transparent)}
+.pause-menu h3{display:flex;align-items:center;gap:6px;margin:0 0 8px;font:600 12px/1 var(--font-body);color:var(--color-surface)}
+.pause-menu h3 svg{color:var(--color-accent-light)}
+.sound-settings{display:flex;flex-direction:column;gap:6px;font-size:11px}
+.sound-settings fieldset{border:0;margin:0;padding:4px 0 4px 10px;display:flex;flex-direction:column;gap:5px;border-left:2px solid #ffffff1a}
+.sound-settings fieldset:disabled{opacity:.5}
+.sound-settings small,.pause-note{color:var(--color-border);font-size:10px}
+.pause-note{text-align:center}
+.sound-settings kbd{margin-left:auto;padding:1px 5px;border-radius:3px;border:1px solid #ffffff2a;font-size:10px;color:var(--color-border)}
+
+/* Éléments de la carte recalés sous la bande et les onglets (bas des onglets : 70 px) */
+.immersive-game .messages-trigger{left:12px;top:92px}
+.immersive-game .notification-stack,.immersive-game .advisor-dialog{top:136px}
+.immersive-game .map-quick-tools{left:auto;right:12px;top:48px}
+.immersive-game .floating-search{left:auto;right:12px;top:90px}
+.immersive-game .front-tabs{top:80px}
+.immersive-game .game-warning{top:84px}
+.immersive-game .maplibregl-ctrl-bottom-left{bottom:10px!important}
+/* Fenêtres de gestion : sous la bande et les onglets */
+.immersive-game .game-modal-shade{padding:80px 24px 24px}
+
+/* Écrans moyens : indicateurs secondaires masqués, onglets resserrés */
+@media(max-width:1400px){.nation-stat:nth-child(n+7){display:none}}
+@media(max-width:1250px){
+  .nation-stat:nth-child(n+6){display:none}
+  .immersive-game .map-dock.top .dock-main{padding:0 8px}
+  .immersive-game .time-bar .game-calendar strong{font-size:12px}
+}
+@media(max-width:1000px){
+  .nation-stat:nth-child(n+5){display:none}
+  .immersive-game .map-dock.top .dock-main>svg:last-child{display:none}
+}
+@media(max-width:760px){
+  .immersive-game .game-topbar.with-emblem{left:64px}
+  .nation-stat:nth-child(n+3){display:none}
+  .nation-stat{padding:0 8px}
+  .immersive-game .time-bar{padding-left:8px}
+  .immersive-game .time-bar .game-calendar strong{display:none}
+  .immersive-game .map-dock.top .dock-main{padding:0 9px}
+  .immersive-game .map-dock.top .dock-main>span{display:none}
+  .immersive-game .game-modal-shade{padding:76px 8px 8px}
+}
+
+/* Vue Militaire depuis un autre pays (clic droit) */
+.military-focus-banner{position:absolute;top:48px;left:50%;transform:translateX(-50%);z-index:30;display:flex;align-items:center;gap:8px;padding:7px 14px;border-radius:999px;
+  background:color-mix(in srgb,var(--color-primary-dark) 94%,transparent);border:1px solid #448ff0;box-shadow:0 6px 18px #0008;color:var(--color-surface-muted);font:500 12px/1 var(--font-body);white-space:nowrap}
+.military-focus-banner strong{color:var(--color-surface)}
+.military-focus-banner i{display:inline-block;width:9px;height:9px;margin:0 4px 0 2px;border-radius:2px;vertical-align:-1px}
+.military-focus-banner .focus-ally{background:#50b879}.military-focus-banner .focus-enemy{background:#ef5b55}
+
+/* Effectifs : tableau façon HOI4 dans l’infobulle. */
+.manpower-tip{display:grid;gap:3px;margin-top:6px;min-width:230px}
+.manpower-tip>span{display:flex;justify-content:space-between;gap:16px;font-size:11px;color:var(--color-border)}
+.manpower-tip em{font-style:normal}
+.manpower-tip b{color:var(--color-surface);font-variant-numeric:tabular-nums}
+.manpower-tip .bad b{color:#ff9a8f}
+.manpower-tip .good b{color:#8ee08a}
+.manpower-tip i{display:block;margin-top:5px;font-style:normal;font-size:10.5px;line-height:1.4;color:var(--color-border);white-space:normal;max-width:250px}

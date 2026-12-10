@@ -5,7 +5,7 @@ impl World {
     pub(crate) fn choose_policies(&mut self,n:&mut Nation,e:&Economy,hour:u64,week:u64){
         let mut power=HashMap::<String,f64>::new();
         for g in n.operations.groups.iter().filter(|g|g.status!="destroyed"&&g.ready_hour<=hour){
-            let factor=match g.branch.as_str(){"armor"=>1.8,"infantry"=>1.,"air"=>0.9,"missile"=>0.3,"navy"=>0.15,_=>0.2};
+            let factor=match g.branch.as_str(){"armor"=>1.8,"cavalry"=>1.4,"infantry"=>1.,"air"=>0.9,"missile"=>0.3,"navy"=>0.15,_=>0.2};
             let readiness=if g.country==e.profile.code{(n.military.policy.readiness/75.).clamp(0.3,1.5)}else{self.governments.iter().find(|v|v.code==g.country).map(|v|v.readiness).unwrap_or(1.)};
             *power.entry(g.country.clone()).or_default()+=g.personnel*factor*(0.2+0.8*(g.equipment/equipment(&g.branch,g.nominal).max(1.)).clamp(0.,1.4))*readiness;
         }

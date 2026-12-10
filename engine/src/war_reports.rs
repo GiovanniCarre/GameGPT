@@ -28,7 +28,7 @@ impl Operations{
     pub(crate) fn army_snapshot(&self,country:&str,hour:u64)->ArmySnapshot{
         let groups:Vec<_>=self.groups.iter().filter(|g|g.country==country&&g.status!="destroyed").collect();
         let stock=self.arsenals.iter().find(|a|a.country==country);
-        ArmySnapshot{hour,personnel:groups.iter().map(|g|g.personnel).sum(),equipment:["infantry","armor","air","navy","missile","anti_missile"].iter().map(|branch|MaterialLoss{branch:(*branch).into(),quantity:groups.iter().filter(|g|g.branch==*branch).map(|g|g.equipment).sum()}).collect(),missiles:stock.map(|a|a.missiles).unwrap_or(0),interceptors:stock.map(|a|a.interceptors).unwrap_or(0),bases:self.bases.iter().filter(|b|b.country==country&&b.health>0.&&b.ready_hour<=hour).count()}
+        ArmySnapshot{hour,personnel:groups.iter().map(|g|g.personnel).sum(),equipment:["infantry","armor","cavalry","air","navy","missile","anti_missile"].iter().map(|branch|MaterialLoss{branch:(*branch).into(),quantity:groups.iter().filter(|g|g.branch==*branch).map(|g|g.equipment).sum()}).collect(),missiles:stock.map(|a|a.missiles).unwrap_or(0),interceptors:stock.map(|a|a.interceptors).unwrap_or(0),bases:self.bases.iter().filter(|b|b.country==country&&b.health>0.&&b.ready_hour<=hour).count()}
     }
     pub(crate) fn initialize_war_data(&mut self,hour:u64){
         for i in 0..self.campaigns.len(){
@@ -45,7 +45,7 @@ impl Operations{
             if self.campaigns[i].war_data.baseline_b.is_none(){let snapshot=self.army_snapshot(&self.campaigns[i].b,hour);self.campaigns[i].war_data.baseline_b=Some(snapshot);}
             if self.campaigns[i].war_data.surrender_rules_version==0{
                 let c=self.campaigns[i].clone();
-                let live=|country:&str|self.groups.iter().filter(|g|g.country==country&&g.ready_hour<=hour&&g.status!="destroyed"&&["infantry","armor"].contains(&g.branch.as_str())).map(|g|g.personnel).sum::<f64>();
+                let live=|country:&str|self.groups.iter().filter(|g|g.country==country&&g.ready_hour<=hour&&g.status!="destroyed"&&crate::divisions::is_ground(&g.branch)).map(|g|g.personnel).sum::<f64>();
                 let a=live(&c.a);let b=live(&c.b);
                 // Older saves have total snapshots only; cap the reconstructed ground
                 // baseline by the recorded army size at the start of this campaign.
@@ -64,6 +64,9 @@ impl Operations{
     }
     pub(crate) fn material_loss(&mut self,campaign:u64,country:&str,branch:&str,quantity:f64){
         if quantity<=0.{return;}
+        // Matériel à remplacer, en millions par unité ; réglé chaque jour sur la dette du pays (war_economy.rs).
+        let price=match branch{"armor"=>8.,"cavalry"=>3.,"air"=>60.,"navy"=>500.,"missile"=>20.,"anti_missile"=>30.,"base"=>2000.,_=>0.};
+        if price>0.{*self.war_bills.entry(country.into()).or_default()+=quantity*price;}
         if let Some(c)=self.campaigns.iter_mut().find(|c|c.id==campaign){let losses=if c.a==country{&mut c.war_data.equipment_lost_a}else{&mut c.war_data.equipment_lost_b};if let Some(v)=losses.iter_mut().find(|v|v.branch==branch){v.quantity+=quantity;}else{losses.push(MaterialLoss{branch:branch.into(),quantity});}}
     }
 }

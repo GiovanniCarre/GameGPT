@@ -10,7 +10,7 @@ import type {Society,SocialDecision} from './society';
 import type {PoliticalState,PoliticalDecision} from './political';
 export type NationalPolicy={family:number;immigration_quota:number;integration:number;energy_investment:number;nuclear_share:number;renewable_share:number;electricity_imports:number};
 export type Party={id:string;name:string;leader:string;line:string;seats:number;relation:number;coalition:boolean};
-export type Relation={code:string;name:string;continent:string;currency:string;trust:number;trade:number;security:number;meeting_until:number;trade_agreement:boolean;alliance:boolean;sanctions:boolean;gdp:number;debt:number;population:number;growth:number;inflation:number;unemployment:number;revenue_ratio:number;spending_ratio:number;interest_ratio:number;reference_gdp:number};
+export type Relation={code:string;name:string;continent:string;currency:string;trust:number;trade:number;security:number;meeting_until:number;trade_agreement:boolean;alliance:boolean;sanctions:boolean;gdp:number;debt:number;population:number;growth:number;inflation:number;unemployment:number;revenue_ratio:number;spending_ratio:number;interest_ratio:number;reference_gdp:number;effective_growth?:number|null};
 export type Meeting={id:number;target:string;kind:string;subject:string;requested_hour:number;response_hour:number;hour:number;status:string;dialogue?:{speaker:string;text:string;hour:number}[];discussed?:string[]};
 export type WorldWar={id:number;attacker:string;defender:string;region_id:number;region_name:string;started_hour:number;ended_hour:number|null;progress:number;losses:number;active:boolean;status:string};
 export type WorldState={initialized:boolean;governments:{code:string;strategy:string;priority?:string;reason?:string;readiness:number;last_decision:number}[];pairs:{a:string;b:string;trust:number;trade:boolean;alliance:boolean;sanctions:boolean}[];wars:WorldWar[];decisions:{id:number;hour:number;actor:string;target:string|null;kind:string;text:string}[]};
@@ -35,7 +35,7 @@ export type NationAction=
  |{action:'reset_notifications'}
  |{action:'operations';decision:OperationDecision}
  |{action:'meeting';target:string;kind:'country'|'party';subject:string;delay?:number}
- |{action:'meeting_decision';id:number;choice:'begin'|'finish'|'cancel'|'reschedule'|'listen'|'trade'|'security'|'climate'|'migration'|'support';delay?:number}
+ |{action:'meeting_decision';id:number;choice:'begin'|'finish'|'cancel'|'reschedule'|'listen'|'trade'|'security'|'migration'|'support';delay?:number}
  |{action:'coalition';party:string;join:boolean}
  |{action:'national_policy';policy:NationalPolicy}
  |{action:'agreement';target:string;kind:'trade'|'alliance'|'sanctions'}

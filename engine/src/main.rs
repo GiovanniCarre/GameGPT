@@ -26,10 +26,10 @@ mod military_ai;
 mod country_ai;
 mod world_ai;
 mod diplomacy;
-mod war_reports;mod divisions;mod war_economy;mod spatial;mod provinces;mod insurgency;mod saves;
+mod war_reports;mod scenarios;mod divisions;mod war_economy;mod spatial;mod provinces;mod insurgency;mod reactions;mod history;mod saves;mod landings;
 use axum::{
     Json, Router,
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{StatusCode,HeaderMap},
     response::{IntoResponse,Response},
     body::Bytes,
@@ -77,6 +77,7 @@ struct AppState {
     regions: Arc<Vec<Region>>,
     cities: Arc<Value>,
     aliases: Arc<provinces::Aliases>,
+    scenarios: Arc<scenarios::Catalog>,
     main_path: PathBuf,
     save_dir: PathBuf,
 }
@@ -92,11 +93,12 @@ fn snapshot(runtime: &Runtime) -> Json<Value> {
         if let Some(n)=runtime.game.nation.as_ref(){view["gdp_per_capita"]=json!(e.gdp()*1e6/n.demography.population.max(1.));}
         view
     });
-    let mut view=json!({ "engine_id": runtime.engine_id, "has_game": runtime.game.country.is_some(), "country": runtime.game.country, "leader":runtime.game.country.as_ref().map(|c|head_of_state(c,runtime.game.nation.as_ref())), "date": runtime.game.date(), "elapsed_hours": runtime.game.elapsed_hours, "running": runtime.game.running, "speed": runtime.game.speed, "revision": runtime.game.revision, "saved": runtime.saved, "saving":runtime.saving||runtime.save_requested,"last_saved_hour":runtime.last_saved_hour, "persistence_error": runtime.persistence_error, "idle_paused": runtime.idle_paused, "save_slot":{"id":runtime.slot,"name":runtime.slot_name}, "economy":economy_view, "nation":runtime.game.nation });
+    let mut view=json!({ "engine_id": runtime.engine_id, "has_game": runtime.game.country.is_some(), "start_date": runtime.game.origin().to_rfc3339_opts(chrono::SecondsFormat::Secs, true), "country": runtime.game.country, "leader":runtime.game.country.as_ref().map(|c|head_of_state(c,runtime.game.nation.as_ref())), "date": runtime.game.date(), "elapsed_hours": runtime.game.elapsed_hours, "running": runtime.game.running, "speed": runtime.game.speed, "revision": runtime.game.revision, "saved": runtime.saved, "saving":runtime.saving||runtime.save_requested,"last_saved_hour":runtime.last_saved_hour, "persistence_error": runtime.persistence_error, "idle_paused": runtime.idle_paused, "save_slot":{"id":runtime.slot,"name":runtime.slot_name}, "economy":economy_view, "nation":runtime.game.nation });
     if let Some(n)=runtime.game.nation.as_ref(){
         // Mémoire interne anti-répétition des conseillers : inutile à l’interface.
         if let Some(p)=view["nation"]["presidency"].as_object_mut(){p.remove("signals");}
         if n.counterpowers.regime=="empire"&&!n.counterpowers.country_name.is_empty(){view["country"]["name"]=json!(n.counterpowers.country_name);}
+        if let Some(e)=runtime.game.economy.as_ref(){let hour=runtime.game.elapsed_hours;view["nation"]["counterpowers"]["coup_conditions"]=json!(n.counterpowers.coup_conditions(n,e,hour));view["nation"]["counterpowers"]["empire_conditions"]=json!(n.counterpowers.empire_conditions(n,e,hour));}
         if let Some(e)=runtime.game.economy.as_ref(){let (min,max)=n.operations.personnel_bounds(n,e,runtime.game.elapsed_hours);view["nation"]["operations"]["personnel_bounds"]=json!({"min":min,"max":max});view["nation"]["operations"]["force_plan_view"]=n.operations.force_plan_view(n,e,runtime.game.elapsed_hours);}
         let player=runtime.game.country.as_ref().map(|c|c.code.as_str()).unwrap_or("");
         let visible=|country:&str|country==player||n.relations.iter().any(|r|r.code==country&&r.alliance)||n.operations.campaigns.iter().any(|c|c.active&&((c.a==player&&c.b==country)||(c.b==player&&c.a==country)));
@@ -109,7 +111,9 @@ fn snapshot(runtime: &Runtime) -> Json<Value> {
 }
 pub(crate) fn head_of_state(country:&Country,nation:Option<&Nation>)->Value{
     let mut leader=leaders::leader(&country.code,&country.continent);
-    if let Some(n)=nation{if n.counterpowers.regime!="republic"{leader["title"]=json!(if n.counterpowers.regime=="empire"{"Empereur"}else{"Roi"});if !n.counterpowers.royal_name.is_empty(){leader["name"]=json!(n.counterpowers.royal_name);}}}
+    // Dirigeant d’époque tant que le régime du scénario n’a pas changé.
+    if let Some(l)=nation.and_then(|n|n.scenario.leaders.get(&country.code).filter(|l|l.regime==n.counterpowers.regime)){return json!({"name":l.name,"title":l.title,"fictional":false,"description":""});}
+    if let Some(n)=nation{if n.counterpowers.regime!="republic"{leader["title"]=json!(match n.counterpowers.regime.as_str(){"empire"=>"Empereur","dictatorship"=>"Dictateur",_=>"Roi"});if !n.counterpowers.royal_name.is_empty(){leader["name"]=json!(n.counterpowers.royal_name);}}}
     leader
 }
 fn error(status: StatusCode, message: &str) -> (StatusCode, Json<Value>) {
@@ -163,7 +167,26 @@ async fn get_game(State(state): State<AppState>,headers:HeaderMap) -> Response {
     state.runtime.lock().unwrap().snapshot_cache=Some((tag.clone(),body.clone()));
     ([("content-type","application/json".to_owned()),("etag",tag)],body).into_response()
 }
-async fn country_report(State(state): State<AppState>, Path(code): Path<String>) -> ApiResult {
+#[derive(Deserialize)]
+struct ReportQuery {
+    #[serde(default)]
+    scenario: Option<String>,
+}
+/// Fiche d’un pays tel qu’il est au départ d’un scénario, pour le choix de la nation.
+fn scenario_briefing(state:&AppState,id:&str,code:&str)->ApiResult{
+    let scenario=state.scenarios.find(Some(id)).ok_or_else(||error(StatusCode::NOT_FOUND,"Scénario inconnu."))?;
+    let (countries,profiles)=scenario.prepare(&state.countries,&state.profiles);
+    let country=countries.iter().find(|c|c.code==code).ok_or_else(||error(StatusCode::NOT_FOUND,"Ce pays n’existe pas à cette époque."))?;
+    let profile=profiles.iter().find(|p|p.code==code).cloned().ok_or_else(||error(StatusCode::NOT_FOUND,"Profil économique indisponible."))?;
+    let spec=scenario.countries.get(code);
+    let leader=match spec.and_then(|s|s.leader.clone()){Some(name)=>json!({"name":name,"title":spec.and_then(|s|s.title.clone()).unwrap_or_else(||"Chef de l’État".into()),"fictional":false,"description":""}),None=>leaders::leader(code,&country.continent)};
+    let economy=Economy::new(profile);
+    let army=spec.and_then(|s|s.army).unwrap_or_else(||if scenario.modern(){operations::starting_personnel(code,country.population)}else{(country.population*0.004).min(3_000_000.)});
+    Ok(Json(json!({"country":country,"leader":leader,"kind":"scenario","scenario":scenario.id,"date":scenarios::origin(&scenario.start).to_rfc3339_opts(chrono::SecondsFormat::Secs,true),"army":army,
+        "stats":{"currency":economy.profile.currency,"gdp":economy.gdp(),"debt":economy.debt,"debt_ratio":economy.profile.debt_ratio,"growth":economy.growth,"inflation":economy.inflation,"unemployment":economy.unemployment,"population":economy.profile.population}})))
+}
+async fn country_report(State(state): State<AppState>, Path(code): Path<String>, Query(query): Query<ReportQuery>) -> ApiResult {
+    if let Some(id)=query.scenario.as_deref(){return scenario_briefing(&state,id,&code);}
     let country = state.countries.iter().find(|c| c.code == code)
         .ok_or_else(|| error(StatusCode::NOT_FOUND, "Aucun profil économique disponible pour ce territoire."))?;
     let r = state.runtime.lock().unwrap();
@@ -186,12 +209,13 @@ async fn country_report(State(state): State<AppState>, Path(code): Path<String>)
     let spending=relation.map(|c|c.gdp*c.spending_ratio/100.).unwrap_or(accounts.spending);
     let military=r.game.nation.as_ref().map(|n|{
         let groups:Vec<_>=n.operations.groups.iter().filter(|g|g.country==code&&g.status!="destroyed").collect();let personnel=groups.iter().map(|g|g.personnel).sum::<f64>();
-        let branches:Vec<_>=["infantry","armor","air","navy","missile","anti_missile"]
+        let branches:Vec<_>=["infantry","armor","cavalry","air","navy","missile","anti_missile"]
             .iter()
             .map(|branch|json!({
                 "branch":branch,
                 "personnel":groups.iter().filter(|g|g.branch==*branch).map(|g|g.personnel).sum::<f64>(),
-                "equipment":groups.iter().filter(|g|g.branch==*branch).map(|g|g.equipment).sum::<f64>()
+                "equipment":groups.iter().filter(|g|g.branch==*branch).map(|g|g.equipment).sum::<f64>(),
+                "units":groups.iter().filter(|g|g.branch==*branch).count()
             }))
             .collect();
         json!({
@@ -233,10 +257,16 @@ async fn country_report(State(state): State<AppState>, Path(code): Path<String>)
 #[derive(Deserialize)]
 struct NewGame {
     country: String,
+    #[serde(default)]
+    scenario: Option<String>,
 }
 async fn new_game(State(state): State<AppState>, Json(request): Json<NewGame>) -> ApiResult {
-    let country = state
-        .countries
+    let scenario = state.scenarios.find(request.scenario.as_deref()).cloned().unwrap_or_else(|| scenarios::Scenario{id:scenarios::MODERN.into(),name:"Monde 2026".into(),year:2026,start:"2026-01-01".into(),..Default::default()});
+    if request.scenario.as_deref().is_some_and(|id| !id.is_empty() && id != scenario.id) {
+        return Err(error(StatusCode::BAD_REQUEST, "Scénario inconnu."));
+    }
+    let (countries, profiles) = scenario.prepare(&state.countries, &state.profiles);
+    let country = countries
         .iter()
         .find(|c| c.code == request.country)
         .cloned()
@@ -249,16 +279,18 @@ async fn new_game(State(state): State<AppState>, Json(request): Json<NewGame>) -
     // La partie en cours est enregistrée dans son emplacement : une nouvelle partie ne l’écrase plus.
     flush_current(&state).await?;
     let mut runtime = state.runtime.lock().unwrap();
-    let profile = state
-        .profiles
+    let profile = profiles
         .iter()
         .find(|p| p.code == country.code)
         .cloned()
         .ok_or_else(|| error(StatusCode::CONFLICT, "Profil économique indisponible."))?;
     let mut economy=Economy::new(profile);
-    let mut nation=Nation::new(&country,&economy,&state.countries,&state.profiles,0);
+    let mut nation=Nation::new(&country,&economy,&countries,&profiles,0);
+    scenario.apply(&mut nation,&mut economy,&country,&state.regions);
     nation.initialize_world(&state.regions,0);
+    scenario.apply_world(&mut nation,&country.code);
     nation.initialize_operations(&economy,&state.regions,&state.cities,0);
+    nation.tick_scenario(&economy,0);
     nation.update_impact(&mut economy,0);
     nation.refresh_systems(&mut economy,0,0.);
     nation.update_impact(&mut economy,0);
@@ -268,6 +300,7 @@ async fn new_game(State(state): State<AppState>, Json(request): Json<NewGame>) -
         economy: Some(economy),
         nation: Some(nation),
         revision: runtime.game.revision + 1,
+        start_date: if scenario.modern() { String::new() } else { scenario.start.clone() },
         ..Game::default()
     };
     runtime.clock.reset();
@@ -275,7 +308,7 @@ async fn new_game(State(state): State<AppState>, Json(request): Json<NewGame>) -
     runtime.last_client = Instant::now();
     runtime.idle_paused = false;
     runtime.slot = saves::new_slot_id();
-    runtime.slot_name = saves::default_name(&runtime.game);
+    runtime.slot_name = if scenario.modern() { saves::default_name(&runtime.game) } else { format!("{} · {}", scenario.year, saves::default_name(&runtime.game)) };
     runtime.last_saved_hour = None;
     saves::write_active(&state.save_dir, &runtime.slot);
     persist(&state, &mut runtime);
@@ -605,6 +638,9 @@ async fn main() {
     let save_dir=main_path.parent().map(PathBuf::from).unwrap_or_else(||PathBuf::from("."));
     let aliases_path=std::env::var("GAMEGPT_REGION_ALIASES").unwrap_or_else(|_|format!("{}/../public/data/region-aliases.json",env!("CARGO_MANIFEST_DIR")));
     let region_aliases=provinces::load(std::path::Path::new(&aliases_path));
+    let scenarios_path=std::env::var("GAMEGPT_SCENARIOS").unwrap_or_else(|_|format!("{}/../public/data/scenarios.json",env!("CARGO_MANIFEST_DIR")));
+    // Sans catalogue, seul le scénario 2026 est proposé.
+    let scenario_catalog:scenarios::Catalog=fs::read(&scenarios_path).ok().and_then(|b|serde_json::from_slice(&b).map_err(|e|eprintln!("Catalogue des scénarios invalide : {e}")).ok()).unwrap_or_default();
     // Reprend la dernière partie ouverte ; à défaut, l’emplacement historique save.json.
     let mut slot=saves::read_active(&save_dir).unwrap_or_else(||saves::MAIN_SLOT.into());
     let mut path=saves::slot_file(&main_path,&save_dir,&slot);
@@ -620,7 +656,7 @@ async fn main() {
                 warning = Some("La dernière partie vient d’une ancienne version du jeu (carte ou armées) et ne peut plus être ouverte. Commencez une nouvelle partie.".into());
             }
             Err(RestoreError::Unreadable) => {
-                warning = Some("La sauvegarde n’a pas pu être chargée ; le fichier original est conservé avec l’extension .corrupt.".into());
+                warning = Some("Cette sauvegarde est corrompue : impossible d’y jouer.".into());
                 let _ = fs::rename(&path, path.with_extension("corrupt"));
             }
         }
@@ -654,6 +690,7 @@ async fn main() {
         regions: Arc::new(regions),
         cities: cities.clone(),
         aliases: Arc::new(region_aliases),
+        scenarios: Arc::new(scenario_catalog),
         main_path,
         save_dir,
     };

@@ -1,6 +1,6 @@
 use crate::economy::Economy;
 use crate::nation::Nation;
-use chrono::{Datelike, Duration, TimeZone, Utc};
+use chrono::{Datelike, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use std::time::Duration as WallDuration;
 
@@ -31,6 +31,9 @@ pub struct Game {
     pub nation: Option<Nation>,
     #[serde(default)]
     pub map_version: u32,
+    /// Jour de départ du scénario (AAAA-MM-JJ) ; vide pour le 1er janvier 2026.
+    #[serde(default)]
+    pub start_date: String,
 }
 impl Default for Game {
     fn default() -> Self {
@@ -44,17 +47,21 @@ impl Default for Game {
             economy: None,
             nation: None,
             map_version: MAP_VERSION,
+            start_date: String::new(),
         }
     }
 }
 impl Game {
+    pub fn origin(&self) -> chrono::DateTime<Utc> {
+        crate::scenarios::origin(&self.start_date)
+    }
     pub fn date(&self) -> String {
-        let start = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap();
+        let start = self.origin();
         (start + Duration::hours(self.elapsed_hours as i64))
             .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
     }
     pub fn advance(&mut self, hours: u64) {
-        let start = Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap();
+        let start = self.origin();
         for _ in 0..hours {
             if self.nation.as_ref().is_some_and(|n|n.institutions.ended()){self.running=false;break;}
             let previous = start + Duration::hours(self.elapsed_hours as i64);

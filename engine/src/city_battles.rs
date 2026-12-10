@@ -2,7 +2,10 @@ use serde::{Deserialize,Serialize};
 use crate::{operations::{Operations,Point},nation::Nation,economy::Economy};
 #[derive(Clone,Serialize,Deserialize)]
 /// Offensive sur une province. `city` est sa ville principale (0 si aucune), `region_id` la province attaquée.
-pub struct Battle {pub id:u64,pub campaign:u64,pub city:u64,#[serde(default)]pub region_id:u32,#[serde(default)]pub zone_id:u32,pub name:String,pub position:Point,pub attacker:String,pub defender:String,pub started_hour:u64,pub updated_hour:u64,pub ended_hour:Option<u64>,pub status:String,pub attackers:f64,pub defenders:f64,pub losses_a:f64,pub losses_b:f64,pub civilians:f64,pub siege_hours:f64,#[serde(default)]pub pressure_ratio:f64,#[serde(default)]pub capture_hours:Option<f64>}
+pub struct Battle {pub id:u64,pub campaign:u64,pub city:u64,#[serde(default)]pub region_id:u32,#[serde(default)]pub zone_id:u32,pub name:String,pub position:Point,pub attacker:String,pub defender:String,pub started_hour:u64,pub updated_hour:u64,pub ended_hour:Option<u64>,pub status:String,pub attackers:f64,pub defenders:f64,pub losses_a:f64,pub losses_b:f64,pub civilians:f64,pub siege_hours:f64,#[serde(default)]pub pressure_ratio:f64,#[serde(default)]pub capture_hours:Option<f64>,
+    /// Tenue de la défense, de 1 (intacte) à 0 (sur le point de céder) : organisation des divisions avant leur repli
+    /// et effectif restant de la milice avant sa rupture, pondérés par les hommes.
+    #[serde(default)]pub defense:f64}
 impl Operations {
     pub(crate) fn fortnight_reports(&mut self,n:&Nation,e:&Economy,hour:u64){
         for i in 0..self.campaigns.len(){let c=self.campaigns[i].clone();if !c.active||(c.a!=e.profile.code&&c.b!=e.profile.code)||hour.saturating_sub(c.last_report_hour.unwrap_or(c.started_hour))<336{continue;}

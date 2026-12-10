@@ -12,19 +12,22 @@
     "data:zones": "node scripts/prepare-zones.mjs",
     "data:economy": "node scripts/prepare-economy.mjs",
     "data:cities": "node scripts/prepare-cities.mjs",
+    "data:borders": "node scripts/halve-borders.mjs",
     "test": "node --test --test-isolation=none tests/*.test.mjs"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",
     "maplibre-gl": "^6.13.0",
     "react": "^19.2.0",
-    "react-dom": "^19.2.0"
+    "react-dom": "^19.2.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@playwright/test": "^1.56.0",
     "@types/geojson": "^7946.0.16",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^5.1.0",
     "fflate": "^0.8.3",
     "mapshaper": "^0.7.82",

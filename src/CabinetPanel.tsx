@@ -8,7 +8,7 @@ import {decimal,hourDate,money} from './economy';
 export function CabinetPanel({game,busy,act,control}:{game:GameSnapshot;busy:boolean;act:Act;control:TimeControl}){
   const n=game.nation!,state=n.institutions!,e=game.economy!;
   const [nominee,setNominee]=useState(state.prime_minister_party),[notice,setNotice]=useState('');
-  if(n.counterpowers?.regime==='empire')return <article className="nation-card"><h2>Gouvernement en place</h2><p>L’Assemblée est suspendue et le parti dirigeant reste au pouvoir. Le budget et les réformes sociales sont décidés par l’exécutif.</p></article>;
+  if(['dictatorship','empire'].includes(n.counterpowers?.regime||''))return <article className="nation-card"><h2>Gouvernement en place</h2><p>L’Assemblée est suspendue et le parti dirigeant reste au pouvoir. Le budget et les réformes sociales sont décidés par l’exécutif.</p></article>;
   const ended=state.president==='removed',locked=busy||ended;
   const total=n.parties.reduce((s,p)=>s+p.seats,0),majority=Math.floor(total/2)+1;
   const support=n.parties.filter(p=>confidenceScore(p,game)>=20).reduce((s,p)=>s+p.seats,0);

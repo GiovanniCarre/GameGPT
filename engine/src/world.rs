@@ -16,12 +16,14 @@ pub struct World {pub initialized:bool,pub start_hour:u64,pub last_week:u64,pub 
 impl Default for World {fn default()->Self{Self{initialized:false,start_hour:0,last_week:0,next_id:1,governments:vec![],pairs:vec![],wars:vec![],decisions:vec![],scenario_initialized:false}}}
 pub(crate) fn seed(s:&str)->u64{s.bytes().fold(2166136261u64,|h,b|(h^u64::from(b)).wrapping_mul(16777619))}
 impl World {
-    pub(crate) fn record(&mut self,hour:u64,actor:&str,target:Option<&str>,kind:&str,text:String){let id=self.next_id;self.next_id+=1;self.decisions.push(WorldDecision{id,hour,actor:actor.into(),target:target.map(str::to_owned),kind:kind.into(),text});if self.decisions.len()>120{self.decisions.remove(0);}}
+    pub(crate) fn record(&mut self,hour:u64,actor:&str,target:Option<&str>,kind:&str,text:String){let id=self.next_id;self.next_id+=1;self.decisions.push(WorldDecision{id,hour,actor:actor.into(),target:target.map(str::to_owned),kind:kind.into(),text});if self.decisions.len()>crate::history::WORLD_DECISION_LIMIT{self.decisions.remove(0);}}
     pub fn valid(&self)->bool{self.governments.len()<=300&&self.pairs.len()<=45000&&self.wars.len()<=64&&self.decisions.len()<=120&&self.next_id>0&&self.governments.iter().all(|g|g.readiness.is_finite()&&(0.1..=3.).contains(&g.readiness))&&self.pairs.iter().all(|p|p.trust.is_finite()&&(-100.0..=100.0).contains(&p.trust))&&self.wars.iter().all(|w|w.id<self.next_id&&w.progress.is_finite()&&w.losses.is_finite()&&w.losses>=0.)}
 }
 impl Nation {
     pub(crate) fn initialize_world_scenario(&mut self,e:&crate::economy::Economy,hour:u64)->bool{
         if self.world.scenario_initialized{return false;}self.world.scenario_initialized=true;
+        // Les scénarios historiques ont leur propre calendrier de guerres (scenarios.rs).
+        if !self.scenario.id.is_empty()&&self.scenario.id!=crate::scenarios::MODERN{return false;}
         if let Some(g)=self.world.governments.iter_mut().find(|g|g.code=="RUS"){g.strategy="military".into();}
         // Historical conflict present at the start; the game front is simplified.
         // Existing campaigns and games already advanced in time are never reset.

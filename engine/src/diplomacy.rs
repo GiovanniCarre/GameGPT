@@ -142,8 +142,7 @@ impl Nation {
             push("ceasefire",Some(a.clone()),Some(b.clone()),format!("Cessez-le-feu entre {na} et {nb}"),format!("Les participants exigent l’arrêt immédiat des combats entre {na} et {nb}. Adoptée, la résolution impose un cessez-le-feu entre pays tiers et pèse sur la popularité d’un joueur agresseur."));
             push("sanctions",Some(a.clone()),None,format!("Sanctions contre {na}"),format!("Sanctions économiques coordonnées contre {na} pour son offensive contre {nb}. Les pays favorables rompent leurs échanges avec {na}."));
         }
-        if id%2==0{push("climate",None,None,"Fonds mondial pour le climat et le développement".into(),"Chaque pays signataire verse 0,05 % de son PIB. Coût immédiat, gain de popularité et de confiance avec les autres signataires.".into());}
-        else{push("trade",None,None,"Réduction coordonnée des barrières commerciales".into(),"Les signataires renforcent leurs échanges : la croissance des partenaires favorables augmente et vos relations commerciales avec eux progressent.".into());}
+        push("trade",None,None,"Réduction coordonnée des barrières commerciales".into(),"Les signataires renforcent leurs échanges : la croissance des partenaires favorables augmente et vos relations commerciales avec eux progressent.".into());
         let host_name=name(self,&host);
         let summit=Summit{id,host:host.clone(),name:format!("Sommet international · {host_name}"),opened_hour:hour,vote_hour:hour+VOTE_DELAY,status:"open".into(),participants,resolutions};
         self.log(hour,"diplomacy",format!("{} s’ouvre : {} résolution(s) à l’ordre du jour, vote dans {VOTE_DELAY} h de jeu.",summit.name,summit.resolutions.len()));
@@ -163,7 +162,6 @@ impl Nation {
             "ceasefire"=>{let (a,b)=(r.subject.as_deref().unwrap_or(""),r.other.as_deref().unwrap_or(""));
                 let score=self.operations.campaigns.iter().find(|c|c.active&&c.a==a&&c.b==b).map(|c|c.score).unwrap_or(0.);
                 if code==a{if score< -20.{"yes"}else{"no"}}else if code==b{if score>0.{"yes"}else{"no"}}else if (self.allied(code,a,player)&&score>0.)||(self.allied(code,b,player)&&score<0.){"abstain"}else{"yes"}}
-            "climate"=>{let debt=self.relations.iter().find(|v|v.code==code).map(|v|v.debt/v.gdp.max(1.)).unwrap_or(1.);if strategy=="fiscal"||debt>1.2{"no"}else if strategy=="military"{"abstain"}else{"yes"}}
             "trade"=>if strategy=="military"{"abstain"}else if self.world.pairs.iter().filter(|p|p.sanctions&&(p.a==code||p.b==code)).count()>2{"no"}else{"yes"},
             _=>"abstain",
         }
@@ -208,10 +206,6 @@ impl Nation {
                         if a==player{self.popularity=(self.popularity-4.).max(0.);self.stability=(self.stability-2.).max(0.);}
                         for rel in self.relations.iter_mut().filter(|v|r.yes.contains(&v.code)&&(a==player)){rel.trust=(rel.trust-6.).max(-100.);}
                     }else{let mut ops=std::mem::take(&mut self.operations);ops.summit_ceasefire(self,e,&a,&b,hour);self.operations=ops;}
-                }
-                "climate"=>{
-                    for rel in self.relations.iter_mut().filter(|v|r.yes.contains(&v.code)){rel.debt+=rel.gdp*0.0005;}
-                    if mine_yes{e.transfer(e.gdp()*0.0005);self.popularity=(self.popularity+1.).min(100.);for rel in self.relations.iter_mut().filter(|v|r.yes.contains(&v.code)){rel.trust=(rel.trust+3.).min(100.);}}
                 }
                 "trade"=>{
                     for rel in self.relations.iter_mut().filter(|v|r.yes.contains(&v.code)){rel.growth=(rel.growth+0.15).min(8.);if mine_yes{rel.trade=(rel.trade+5.).min(100.);}}

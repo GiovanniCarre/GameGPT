@@ -20,7 +20,7 @@ export function ArmyPersonnel({game,busy,act,onMap}:{game:GameSnapshot;busy:bool
  return <article className="operation-form army-personnel"><div className="army-total"><strong>{troopCount(total-training)} opérationnels</strong><span>{troopCount(training)} en formation · {decimal(total/n.demography.population*100,2)} % des habitants</span></div>
   <PolicySlider label="Effectif total de l’armée" value={proposed} min={minimum} max={maximum} step={100} unit="militaires" disabled={locked||minimum===maximum} change={value=>{setDraft(Math.round(value));setDirty(true);}}/>
   <small>Minimum 5 000 militaires, jusqu’à 10 % de la population disponible. Les réserves et les restrictions des traités peuvent réduire ces limites.</small>
-  {dirty&&<span>{delta>0?`Recruter ${decimal(delta,0)} soldats · ${money(Math.ceil(delta)*.025,e.profile.currency)} · formation 30 jours`:`Démobiliser ${decimal(-delta,0)} militaires`}</span>}
+  {dirty&&<span>{delta>0?`Recruter ${decimal(delta,0)} soldats · ${money(Math.ceil(delta)*.025,e.profile.currency)} · formation par vagues dès 30 jours`:`Démobiliser ${decimal(-delta,0)} militaires`}</span>}
   <div className="tactical-buttons"><button disabled={locked||!dirty||Math.abs(delta)<1} onClick={()=>void apply()}>Appliquer l’effectif</button><button onClick={onMap}>Commander sur la carte</button>{o.campaigns.some(c=>c.active&&(c.a===code||c.b===code))&&<button disabled={locked} onClick={()=>void resume()}>Relancer les offensives automatiques</button>}</div>
   {notice&&<small role="status">{notice}</small>}
  </article>;

@@ -15,10 +15,12 @@ impl Operations {
         if hour%168!=0{return;}
         for relation in &n.relations{
             let code=&relation.code;
+            // Pas de démobilisation tant qu’une armée du joueur reste massée à la frontière.
+            if self.armies.iter().any(|a|a.country==e.profile.code&&a.front.as_deref()==Some(code.as_str())){continue;}
             if code==&e.profile.code||self.campaigns.iter().any(|c|c.active&&(c.a==*code||c.b==*code))||!self.campaigns.iter().any(|c|!c.active&&c.ended_hour.is_some_and(|end|end<=hour)&&(c.a==*code||c.b==*code)){continue;}
             let total=self.personnel(code);
             let strategy=n.world.governments.iter().find(|g|g.code==*code).map(|g|g.strategy.as_str()).unwrap_or("fiscal");
-            let target=crate::operations::starting_personnel(code,relation.population)*if strategy=="military"{2.25}else{2.};
+            let target=self.baseline(code,relation.population)*if strategy=="military"{2.25}else{2.};
             let reduction=((total-target).max(0.)*0.10).min(total);
             if reduction<1.{continue;}
             let ratio=(total-reduction)/total;
@@ -48,54 +50,89 @@ impl Operations {
             let surrendered=self.campaigns.iter().any(|c|c.active&&c.capitulated.as_deref()==Some(code.as_str()));
             let occupation=self.territorial_impacts.iter().find(|v|v.country==code).map(|v|v.occupation).unwrap_or(0.);
             let worst_score=self.campaigns.iter().filter(|c|c.active&&(c.a==code||c.b==code)).map(|c|if c.a==code{c.score}else{-c.score}).fold(0_f64,f64::min);
-            let emergency=war&&(occupation>=0.25||worst_score<=-50.);
-            let threatened=war&&(occupation>=0.05||worst_score<=-20.);
-            // Defenders mobilize against the actual forces attacking them, not only
-            // against a peacetime army target derived from their own population.
             let attackers:std::collections::HashSet<&str>=self.campaigns.iter().filter(|c|c.active&&c.b==code).map(|c|c.a.as_str()).collect();
             let attacking_personnel=self.groups.iter().filter(|g|attackers.contains(g.country.as_str())&&g.status!="destroyed"&&g.ready_hour<=hour).map(|g|g.personnel).sum::<f64>();
             let defending=!attackers.is_empty();
+            // Part de l'armée de terre perdue dans la pire de ses guerres (morts sur effectif terrestre de départ).
+            let lost_share=self.campaigns.iter().filter(|c|c.active&&(c.a==code||c.b==code)).map(|c|{
+                let (baseline,losses)=if c.a==code{(c.war_data.ground_baseline_a,c.losses_a)}else{(c.war_data.ground_baseline_b,c.losses_b)};
+                losses/baseline.unwrap_or(losses).max(1.)}).fold(0_f64,f64::max);
+            // Territoire perdu, défaite au score ou armée saignée : mobilisation renforcée, puis d'urgence.
+            // Menace : armées du joueur massées à la frontière, et en guerre tous les ennemis réunis.
+            let facing:f64={let fronts:Vec<u64>=self.armies.iter().filter(|a|a.country==e.profile.code&&a.front.as_deref()==Some(code.as_str())).map(|a|a.id).collect();
+                self.groups.iter().filter(|g|g.status!="destroyed"&&g.army.is_some_and(|id|fronts.contains(&id))).map(|g|g.personnel).sum()};
+            // Ennemis : le joueur compte pour ses seules armées affectées à ce front, un pays IA pour la moitié de ses forces.
+            let enemies:f64=if war{self.campaigns.iter().filter(|c|c.active&&(c.a==code||c.b==code)).map(|c|if c.a==code{c.b.clone()}else{c.a.clone()}).collect::<std::collections::BTreeSet<_>>().iter().map(|other|if *other==e.profile.code{facing}else{self.personnel(other)*0.5}).sum()}else{0.};
+            let menace=facing.max(enemies);
+            let own=self.personnel(&code).max(1.);
+            // Rapport de force écrasant : levée en masse même avant toute perte.
+            let outmatched=war&&menace>own*2.;
+            // En paix, une armée étrangère massée à la frontière déclenche la mobilisation renforcée.
+            let menaced=!war&&facing>=20_000.&&facing>own*0.8;
+            let emergency=war&&(occupation>=0.25||worst_score<=-50.||lost_share>=0.5||outmatched);
+            let threatened=(war&&(occupation>=0.05||worst_score<=-20.||lost_share>=0.25||menace>own*1.2))||menaced;
             let strategy=n.world.governments.iter().find(|g|g.code==code).map(|g|g.strategy.as_str()).unwrap_or("fiscal");
             // After restructuring, access to military funding recovers gradually
             // over the same two years as the sovereign risk premium.
             let recovery=self.finances.iter().find(|f|f.country==code&&f.penalty_until>hour)
                 .map(|f|1.-0.6*((f.penalty_until-hour) as f64/17_520.).clamp(0.,1.))
                 .unwrap_or(1.);
-            let mut budget=r.gdp*(if emergency{0.0015}else if threatened{0.0008}else if war{0.00025}else if strategy=="military"{0.00012}else{0.00006})*(if r.debt/r.gdp>1.3{0.35}else{1.})*recovery*(1.-occupation).clamp(0.,1.)*(if war{0.3}else{1.});let initial=budget;
+            // Un pays envahi finance sa défense sans le frein du temps de guerre ordinaire.
+            let mut budget=r.gdp*(if emergency{0.0015}else if threatened{0.0008}else if war{0.00025}else if strategy=="military"{0.00012}else{0.00006})*(if r.debt/r.gdp>1.3{0.35}else{1.})*recovery*(1.-occupation).clamp(0.,1.)*(if threatened{1.}else if war{0.3}else{1.});let initial=budget;
+            // Envahi : les hommes passent avant les missiles, qui n'ont droit qu'à une petite part du budget.
+            let missile_share=if threatened{0.15}else{0.6};
             let base=self.bases.iter().filter(|b|b.country==code&&b.health>0.&&b.ready_hour<=hour&&n.controls.iter().find(|v|v.region_id==b.region_id).is_none_or(|v|v.owner==code)).max_by(|a,b|a.health.total_cmp(&b.health)).cloned();
             if let Some(base)=base{
                 // Munitions et carburant ne sont plus simulés : aucun achat de ravitaillement.
-                if let Some(arsenal)=self.arsenals.iter_mut().find(|a|a.country==code){
+                // Pas de missiles avant l’ère moderne.
+                let historical=self.historical();
+                if let Some(arsenal)=self.arsenals.iter_mut().find(|a|a.country==code&&!historical){
                     let threat=self.missions.iter().filter(|m|m.target_country==code&&m.execute_hour+168>=hour).map(|m|m.quantity).sum::<u32>();
                     let reserve=missile_reserve_target(r.gdp,r.population);
                     let target=if war{reserve.saturating_add(reserve/2).saturating_add(threat.min(250)).min(7_500)}else{reserve};
                     let needed=target.saturating_sub(arsenal.missiles);
                     let weekly_limit=if war{400}else{250};
-                    let quantity=needed.min((budget*0.6/2.).floor() as u32).min(weekly_limit);arsenal.missiles=arsenal.missiles.saturating_add(quantity).min(100_000);budget-=f64::from(quantity)*2.;
+                    let quantity=needed.min((budget*missile_share/2.).floor() as u32).min(weekly_limit);arsenal.missiles=arsenal.missiles.saturating_add(quantity).min(100_000);budget-=f64::from(quantity)*2.;
                 }
+                // Envahi : la moitié du budget est réservée au recrutement, le matériel et la base se partagent le reste.
+                let protected=if threatened{budget*0.5}else{0.};budget-=protected;
                 for g in self.groups.iter_mut().filter(|g|g.country==code&&g.status!="destroyed"&&g.ready_hour<=hour&&distance(g.position,base.position)<180.){
-                    let missing=(equipment(&g.branch,g.personnel)-g.equipment).max(0.);let price=match g.branch.as_str(){"infantry"=>0.001,"armor"=>2.5,"air"=>45.,"navy"=>150.,_=>3.};let amount=missing.min((budget*0.5/price).floor()).max(0.);g.equipment+=amount;budget-=amount*price;
+                    let missing=(equipment(&g.branch,g.personnel)-g.equipment).max(0.);let price=match g.branch.as_str(){"infantry"=>0.001,"armor"=>2.5,"cavalry"=>1.5,"air"=>45.,"navy"=>150.,_=>3.};let amount=missing.min((budget*0.5/price).floor()).max(0.);g.equipment+=amount;budget-=amount*price;
                 }
                 if let Some(b)=self.bases.iter_mut().find(|b|b.id==base.id){let repair=(100.-b.health).min(budget/5.).min(10.);b.health+=repair;budget-=repair*5.;}
-                let interval=if defending{168}else{720};
+                budget+=protected;
+                // Urgence et menace d'abord : sinon la simple guerre masquerait ces cas.
+                let interval=if threatened||defending{168}else{720};
                 let recruit_due=self.ai_countries[index].last_recruit.is_none_or(|h|hour.saturating_sub(h)>=interval);
                 let trained=self.groups.iter().filter(|g|g.country==code&&g.status!="destroyed").map(|g|g.personnel).sum::<f64>();
-                let base_ideal=crate::operations::starting_personnel(&code,r.population)*if emergency{2.5}else if threatened{2.0}else if war{4./3.}else{1.};
-                let ideal=if defending{base_ideal.max(attacking_personnel)}else{base_ideal};
+                // Face à une menace, l'objectif suit la force adverse : la parité en guerre, 70 % en paix armée.
+                let ideal=(self.baseline(&code,r.population)*if emergency{2.5}else if threatened{2.0}else if war{4./3.}else{1.}).max(menace*if war{1.}else if menaced{0.7}else{0.}).max(attacking_personnel);
                 let available_population=r.population*(1.-occupation);
                 let room=(available_population*0.03-trained).min(self.army_ceiling(&code,hour)-trained).max(0.);
                 let country_count=self.groups.iter().filter(|g|g.country==code&&g.status!="destroyed").count();
-                let slots=300_usize.saturating_sub(country_count).min(4096_usize.saturating_sub(self.groups.len()));
+                let slots=450_usize.saturating_sub(country_count).min(crate::divisions::MAX_GROUPS.saturating_sub(self.groups.len()));
                 if !surrendered&&recruit_due&&trained<ideal*0.85&&budget>5.&&slots>0{
-                    let branch=if emergency||self.groups.iter().filter(|g|g.country==code&&g.status!="destroyed"&&g.branch=="infantry").map(|g|g.personnel).sum::<f64>()<ideal*0.5{"infantry"}else{"armor"};
-                    let price=if branch=="infantry"{0.025}else{0.06};
-                    let wave_limit=if defending{available_population*0.002}else{available_population*0.0005};
+                    let branch=if emergency||self.groups.iter().filter(|g|g.country==code&&g.status!="destroyed"&&g.branch=="infantry").map(|g|g.personnel).sum::<f64>()<ideal*0.5{"infantry"}else if self.groups.iter().filter(|g|g.country==code&&g.status!="destroyed"&&g.branch=="cavalry").count()*3<self.groups.iter().filter(|g|g.country==code&&g.status!="destroyed"&&g.branch=="armor").count(){"cavalry"}else{"armor"};
+                    // Avant les chars (1870, 1914), les renforts sont de l’infanterie ou de la cavalerie.
+                    let branch=if branch=="armor"&&matches!(self.era.as_str(),"1870"|"1914"){if self.groups.iter().filter(|g|g.country==code&&g.status!="destroyed"&&g.branch=="cavalry").count()*4<self.groups.iter().filter(|g|g.country==code&&g.status!="destroyed"&&g.branch=="infantry").count(){"cavalry"}else{"infantry"}}else{branch};
+                    // Recrue armée et équipée (millions par homme) : l'infanterie coûte 60 000, les blindés 140 000.
+                    let price=match branch{"infantry"=>0.06,"cavalry"=>0.09,_=>0.14}*self.cost_scale();
+                    // Envahi : levée en divisions entières, selon ce que le pays peut former chaque semaine
+                    // (une par tranche de 25 millions d'habitants libres, plus une pour quatre bases ; 1 à 5).
+                    // Ailleurs, petites vagues proportionnelles à la population.
+                    let bases=self.bases.iter().filter(|b|b.country==code&&b.health>0.&&b.ready_hour<=hour).count() as f64;
+                    // Débordé : levée en masse, une division par 10 millions d'habitants libres et par semaine (jusqu'à 12).
+                    let capacity=if outmatched{(available_population/10_000_000.+bases*0.25).clamp(1.,12.)}else{(available_population/25_000_000.+bases*0.25).clamp(1.,5.)};
+                    let wave_limit=if emergency{capacity.round()*crate::divisions::DIVISION_SIZE}else if threatened{(capacity*0.6).round().max(1.)*crate::divisions::DIVISION_SIZE}else{available_population*0.0005};
                     let max_group=((trained+room)*0.10).max(100.);
                     let people=((ideal-trained).min(room).min(budget/price).min(wave_limit).min(max_group*slots as f64)/100.).floor()*100.;
-                    let group_limit=((trained+people)*0.10).max(100.);let parts=(people/group_limit).ceil() as usize;
+                    // Forces terrestres levées en divisions d’environ 10 000 hommes, formées à la capitale.
+                    let ground=crate::divisions::is_ground(branch);let home=if ground{self.capital(n,&code)}else{None};
+                    let group_limit=((trained+people)*0.10).max(100.);let parts=if ground{(people/crate::divisions::DIVISION_SIZE).round().max(1.) as usize}else{(people/group_limit).ceil() as usize};
+                    let (spawn,spawn_region)=home.unwrap_or((base.position,base.region_id));
                     if people>=100.&&parts<=slots{
                         let formation=if emergency{336}else if threatened{504}else{720};
-                        for _ in 0..parts{let unit_people=people/parts as f64;let id=self.id();self.groups.push(Group{id,country:code.clone(),name:format!("Renfort {} #{id}",code),branch:branch.into(),personnel:unit_people,nominal:unit_people,equipment:equipment(branch,unit_people),position:base.position,destination:None,destination_region:None,base_id:base.id,automatic:true,ready_hour:hour+formation,cooldown:hour,status:"training".into(),attack_target:None,stationed_since:None,movement_history:vec![],organization:if emergency{0.6}else if threatened{0.8}else{1.},ai_plan:None,region_id:base.region_id,route:vec![],progress:0.,attack_zone:None,zone_id:0,destination_zone:None,army:None});}
+                        for _ in 0..parts{let unit_people=people/parts as f64;let id=self.id();let ordinal=self.groups.iter().filter(|g|g.country==code&&g.branch==branch).count()+1;let name=if ground{crate::divisions::division_name(branch,ordinal)}else{format!("Renfort {} #{id}",code)};self.groups.push(Group{id,country:code.clone(),name,branch:branch.into(),personnel:unit_people,nominal:unit_people,equipment:equipment(branch,unit_people),position:spawn,destination:None,destination_region:None,base_id:base.id,automatic:true,ready_hour:hour+formation,cooldown:hour,status:"training".into(),attack_target:None,stationed_since:None,movement_history:vec![],organization:if emergency{0.6}else if threatened{0.8}else{1.},ai_plan:None,region_id:spawn_region,route:vec![],progress:0.,attack_zone:None,zone_id:0,destination_zone:None,army:None});}
                         budget-=people*price;self.ai_countries[index].last_recruit=Some(hour);
                         if emergency||threatened{self.report(hour,None,&code,format!("Mobilisation {} : {:.0} militaires en formation, disponibles dans {} jours. Coût {:.1} millions {} ; effectifs limités par les bases, la population et le budget.",if emergency{"d’urgence"}else{"renforcée"},people,formation/24,people*price,r.currency));}
                     }

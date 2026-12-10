@@ -36,7 +36,7 @@ impl Nation{
         if !self.grid.initialized||previous_population<=0.||previous_real_gdp<=0.{return 0.;}
         let demand=|population:f64,gdp:f64|{
             self.initial_demand*(gdp/self.initial_real_gdp.max(1.)).powf(0.7)*(population/self.initial_population.max(1.)).powf(0.3)
-                /(e.services[8]/100.).clamp(0.5,2.).powf(0.15)/self.grid.efficiency_index.max(0.01)*self.development.demand_factor()/8.76
+                /self.grid.efficiency_index.max(0.01)*self.development.demand_factor()/8.76
         };
         let additional=(demand(self.demography.population,e.real_gdp)-demand(previous_population,previous_real_gdp)).max(0.);
         let delivered_target=additional*0.9;
@@ -87,7 +87,7 @@ impl Grid{
         }
         let season=(std::f64::consts::TAU*(hour%8760) as f64/8760.).cos();let time=(hour%24) as f64;
         self.efficiency_index+=(1.+self.policy.efficiency*0.2-self.efficiency_index)*dt/2.;
-        let base=n.initial_demand*(e.real_gdp/n.initial_real_gdp).powf(0.7)*(n.demography.population/n.initial_population).powf(0.3)/(e.services[8]/100.).clamp(0.5,2.).powf(0.15)/self.efficiency_index*n.development.demand_factor();
+        let base=n.initial_demand*(e.real_gdp/n.initial_real_gdp).powf(0.7)*(n.demography.population/n.initial_population).powf(0.3)/self.efficiency_index*n.development.demand_factor();
         let price_response=(self.policy.consumer_tariff/80.).powf(-0.08).clamp(0.85,1.12);
         self.gross_demand_gw=base/8.76*(1.+season*0.1)*(1.+0.12*(std::f64::consts::TAU*(time-19.)/24.).cos())*price_response;
         self.demand_gw=self.gross_demand_gw*(1.-self.policy.rationing/100.);
@@ -115,7 +115,7 @@ impl Grid{
         let mut surplus_used=(-self.storage_flow).max(0.)/loss_factor+self.exports/8.76;
         for i in [3,4,5,0,1,2]{let plant=&mut self.plants[i];let extra=(plant.available_gw-plant.generation_gw).min(surplus_used.max(0.));plant.generation_gw+=extra;surplus_used-=extra;}
         let generation=self.plants.iter().map(|p|p.generation_gw).sum::<f64>();
-        let costs=[35.,75.+e.policy.carbon*0.4,55.+e.policy.carbon*0.9,20.,15.,12.];
+        let costs=[35.,95.,100.,20.,15.,12.];
         self.annual_fuel_cost=self.plants.iter().enumerate().map(|(i,p)|p.generation_gw*8.76*costs[i]).sum();
         self.wholesale_price=(self.annual_fuel_cost/(generation*8.76).max(0.001)+20.)*e.consumer_index*(1.+n.energy.shortage*2.);
         self.annual_subsidy=(self.wholesale_price-self.policy.consumer_tariff*e.consumer_index).max(0.)*(delivered*8.76).min(self.demand_gw*8.76);
