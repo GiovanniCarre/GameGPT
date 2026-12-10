@@ -32,7 +32,7 @@ pub struct Rebels {
 
 /// Province annexée par le joueur : sa résistance exige une vraie garnison (des divisions sur place,
 /// payées comme le reste de l'armée) et retient une part de son économie. Bien tenue, elle se résorbe
-/// en cinq ans au plus ; sans garnison suffisante, elle remonte.
+/// en deux ans au plus ; sans garnison suffisante, elle remonte.
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Integration {
     pub region_id: u32, pub name: String, pub original: String, pub since: u64,
@@ -47,7 +47,7 @@ pub struct Integration {
 }
 
 /// Durée de l'intégration, en mois de 720 heures.
-const INTEGRATION_MONTHS: f64 = 60.;
+const INTEGRATION_MONTHS: f64 = 24.;
 const MONTH: u64 = 720;
 /// À résistance 100 : part de la production de la province perdue, et garnison exigée par habitant.
 const INTEGRATION_OUTPUT_LOSS: f64 = 0.6;

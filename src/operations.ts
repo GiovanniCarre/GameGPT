@@ -25,7 +25,7 @@ export type ForcePlanView={personnel_min:number;personnel_max:number;daily_budge
 export type RegionalImpact={region_id:number;country:string;name:string;devastation:number;occupation:number;population_estimate:number;displaced_estimate:number;production_loss:number};
 /** Résistance d’une province occupée par le joueur (0 à 100) et garnison terrestre à moins de 40 km. */
 export type Insurgency={region_id:number;name:string;original:string;resistance:number;garrison:number;since:number};
-/** Province annexée en cours d’intégration : résistance, hommes immobilisés et économie retenue (cinq ans au plus). */
+/** Province annexée en cours d’intégration : résistance, hommes immobilisés et économie retenue (deux ans au plus). */
 export type Integration={region_id:number;name:string;original:string;since:number;resistance:number;initial:number;population:number;output:number;withheld:number};
 /** Groupe rebelle : cause « occupation » (province conquise) ou « revolt » (révolte intérieure). */
 export type Rebels={id:number;region_id:number;name:string;cause:'occupation'|'revolt';homeland:string;position:Point;fighters:number;nominal:number;status:'active'|'destroyed'|'victorious'|'disbanded';started_hour:number;ended_hour:number|null;unopposed_hours:number;revolt:number|null;losses:number;inflicted:number;zone?:number;assigned?:number[]};

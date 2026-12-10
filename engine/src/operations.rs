@@ -70,7 +70,7 @@ pub struct Operations{pub force_plan:crate::force_plan::ForcePlan,pub initialize
     pub insurgencies:Vec<crate::insurgency::Insurgency>,pub rebels:Vec<crate::insurgency::Rebels>,
     /// Matériel détruit en attente de règlement (millions, monnaie de chaque pays) : versé à la dette chaque jour.
     pub war_bills:std::collections::BTreeMap<String,f64>,
-    /// Résistance des provinces annexées par le joueur (cinq ans d'intégration).
+    /// Résistance des provinces annexées par le joueur (deux ans d'intégration).
     pub integrations:Vec<crate::insurgency::Integration>,
     /// Milice locale des zones attaquées sans division pour les défendre : [combattants, effectif initial].
     pub militia:std::collections::BTreeMap<u32,[f64;2]>,

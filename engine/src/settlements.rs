@@ -147,7 +147,7 @@ impl Operations{
             if winner==e.profile.code{
                 let capacity=n.integrate_annexed_electricity(e,previous_population,previous_real_gdp);
                 if capacity>0.{self.report(hour,None,&winner,format!("Réseau intégré aux territoires annexés : capacité correspondant à {:.1} GW moyens disponibles après pertes, soit 90 % des besoins supplémentaires estimés.",capacity));}
-                // Chaque province annexée résiste : garnison exigée et économie bridée pendant cinq ans au plus.
+                // Chaque province annexée résiste : garnison exigée et économie bridée pendant deux ans au plus.
                 for claim in &claims{
                     let real=exchange(gdp*claim.share,&currency,&e.profile.currency)/e.price_index;
                     self.start_integration(e,claim.region_id,claim.name.clone(),loser.clone(),population*claim.share,real,hour);
@@ -160,7 +160,7 @@ impl Operations{
                 }
                 if !claims.is_empty(){
                     let (tied,held)=(self.resistance_manpower(),self.integrations.iter().map(|v|v.withheld).sum::<f64>()*e.price_index);
-                    self.report(hour,None,&winner,format!("Résistance dans les territoires annexés : garnison exigée d’environ {tied:.0} soldats et {held:.1} millions de production perdus par an au départ. Les divisions libres hors armée s’y rendent automatiquement. Bien gardée, la résistance s’éteint en cinq ans au plus ; sans garnison suffisante, elle remonte."));
+                    self.report(hour,None,&winner,format!("Résistance dans les territoires annexés : garnison exigée d’environ {tied:.0} soldats et {held:.1} millions de production perdus par an au départ. Les divisions libres hors armée s’y rendent automatiquement. Bien gardée, la résistance s’éteint en deux ans au plus ; sans garnison suffisante, elle remonte."));
                 }
             }
             for claim in &claims{if !n.controls.iter().any(|c|c.region_id==claim.region_id){n.controls.push(crate::nation::Control{region_id:claim.region_id,name:claim.name.clone(),original:winner.clone(),owner:winner.clone(),occupied:false});}}

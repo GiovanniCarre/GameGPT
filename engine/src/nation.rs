@@ -5,7 +5,7 @@ use crate::presidency::Presidency;
 
 // Le coût d'une guerre en dette vient de ses pertes (soldats tués, matériel détruit : operations.rs et war_reports.rs),
 // de l'occupation (production perdue : war_economy.rs) et des recrues achetées, pas du seul fait d'être en guerre.
-/// Points de croissance annuelle perdus : 1 en guerre, plus 2 par armée de paix supplémentaire (les mobilisés quittent l'emploi).
+/// Points de croissance annuelle perdus par un pays étranger en guerre.
 const WAR_GROWTH_BASE:f64=2.5;
 /// Effort de guerre du joueur, en points de PIB (dépenses), de croissance et d'inflation par an.
 /// `war_pressure` vaut 0 à 2 selon la taille des adversaires ; la mobilisation 0 à 3.
@@ -16,7 +16,6 @@ const WAR_INFLATION:f64=1.8;
 const WAR_MOBILIZATION_INFLATION:f64=1.2;
 /// Perte de croissance annualisée (points) d'un pays selon la part occupée et détruite de son territoire.
 const OCCUPATION_GROWTH_DRAG:f64=40.;
-const WAR_GROWTH_DRAG:f64=2.;
 use crate::{electricity::{Grid,GridPolicy},institutions::{Institutions,Decision as InstitutionalDecision}};
 use crate::military::{Military,Decision as MilitaryDecision};
 use crate::society::{Society,Decision as SocialDecision};
@@ -151,7 +150,7 @@ pub enum Action {
     Deal {target:String,#[serde(default)]give:Vec<crate::diplomacy::Term>,#[serde(default)]ask:Vec<crate::diplomacy::Term>},
     Summit {id:u64,resolution:u64,vote:String},
     MeetingTerritory {id:u64,region_id:u32,kind:String,amount:f64},
-    Meeting {target:String,kind:String,#[serde(default)]subject:String,#[serde(default)]delay:u64},
+    Meeting {target:String,kind:String,#[serde(default)]subject:String,#[serde(default)]delay:u64,#[serde(default)]reconcile:bool},
     MeetingDecision {id:u64,choice:String,delay:Option<u64>},
     ResetNotifications,
     Operations {decision:crate::operations::Decision},
@@ -179,8 +178,7 @@ impl Nation {
     pub(crate) fn foreign_growth(&self,r:&Relation)->f64{
         let conflict=self.wars.iter().any(|w|w.target==r.code&&w.active)||self.operations.campaigns.iter().any(|c|c.active&&(c.a==r.code||c.b==r.code));
         let disruption=self.operations.territorial_impacts.iter().find(|v|v.country==r.code).map(|v|v.occupation+(1.-v.occupation)*v.damage*0.8).unwrap_or(0.);
-        let mobilization=if conflict{(self.operations.personnel(&r.code)/self.operations.baseline(&r.code,r.population).max(1.)-1.).clamp(0.,3.)}else{0.};
-        (r.growth+if r.trade_agreement{0.15}else{0.}-if r.sanctions{0.4}else{0.}-if conflict{WAR_GROWTH_BASE}else{0.}-mobilization*WAR_GROWTH_DRAG-disruption*OCCUPATION_GROWTH_DRAG).clamp(-40.,40.)
+        (r.growth+if r.trade_agreement{0.15}else{0.}-if r.sanctions{0.4}else{0.}-if conflict{WAR_GROWTH_BASE}else{0.}-disruption*OCCUPATION_GROWTH_DRAG).clamp(-40.,40.)
     }
     // Approximate a conflict's scale from the opponent's economy relative to ours.
     pub(crate) fn opponent_war_weight(&self,e:&Economy,target:&str)->f64{
@@ -280,13 +278,13 @@ impl Nation {
                 let label=match choice.as_str(){"followup"=>"point de suivi demandé dans 24 heures","archive"=>"dossier archivé",_=>"rapport pris en compte"};
                 self.log(hour,"presidency",format!("Intervention #{id} : {label}."));
             }
-            Action::Meeting{target,kind,subject,..}=>{
+            Action::Meeting{target,kind,subject,reconcile,..}=>{
                 // L’entretien commence immédiatement : plus de demande, d’échéance ni de confirmation.
                 let subject=subject.trim();
                 let subject=if subject.is_empty(){"Relations bilatérales et coopération".to_owned()}else{subject.chars().take(160).collect()};
                 let relation=match kind.as_str(){"country"=>self.relations.iter().find(|r|r.code==target).map(Relation::score),"party"=>self.parties.iter().find(|p|p.id==target).map(|p|p.relation),_=>None}.ok_or("Interlocuteur inconnu.")?;
                 if kind=="country"&&(self.wars.iter().any(|w|w.active&&w.target==target)||self.operations.fighting(&country.code,&target)){return Err("Le conflit empêche cette rencontre. Négociez d’abord un cessez-le-feu.");}
-                if relation < -45. {return Err("Votre interlocuteur refuse de vous recevoir : vos relations sont trop dégradées.");}
+                if relation < -45. && !(kind=="country" && reconcile) {return Err("Votre interlocuteur refuse de vous recevoir : vos relations sont trop dégradées. Proposez une réconciliation.");}
                 // Un rendez-vous déjà ouvert (anciennes sauvegardes comprises) est repris tel quel.
                 if let Some(open)=self.meetings.iter().find(|m|m.target==target&&m.kind==kind&&["requested","accepted","postponed","ready","in_progress"].contains(&m.status.as_str())){
                     let (id,status)=(open.id,open.status.clone());
@@ -294,6 +292,7 @@ impl Nation {
                     return Ok(());
                 }
                 if self.meetings.len()>=64 {if let Some(i)=self.meetings.iter().position(|m|!["requested","accepted","postponed","ready","in_progress"].contains(&m.status.as_str())){self.meetings.remove(i);}else{return Err("L’agenda contient déjà 64 rendez-vous en cours.");}}
+                if reconcile && kind=="country" {if let Some(r)=self.relations.iter_mut().find(|r|r.code==target){r.trust=(r.trust+15.).min(100.);}}
                 let id=self.id();self.meetings.push(Meeting{id,target,kind,subject,requested_hour:hour,response_hour:hour,hour,status:"ready".into(),dialogue:vec![],discussed:vec![]});
                 self.meeting_decision(id,"begin",None,e,country,hour)?;
                 self.log(hour,"diplomacy","Entretien ouvert.");
@@ -432,12 +431,12 @@ impl Nation {
         e.scenario_tax_relief=self.society.annual_corporate_relief;
         e.scenario_payroll_relief=self.society.annual_payroll_relief;
         e.scenario_revenue=self.grid.annual_export_receipts+self.europe.annual_receipts;e.territorial_disruption=self.operations.territorial_impacts.iter().find(|v|v.country==e.profile.code).map(|v|v.occupation+(1.-v.occupation)*v.damage*0.8).unwrap_or(0.);
-        e.scenario_growth= -e.territorial_disruption*6.+trade.min(12.)*0.08-sanctions.min(12.)*0.05-war_pressure*WAR_GROWTH_PLAYER-mobilization*WAR_GROWTH_DRAG-self.energy.shortage*12.-self.grid.policy.rationing*0.08-self.military.policy.mobilization*0.012-self.military.home_damage*0.02-(if self.institutions.government=="caretaker"{0.3}else{0.});
+        e.scenario_growth= -e.territorial_disruption*6.+trade.min(12.)*0.08-sanctions.min(12.)*0.05-war_pressure*WAR_GROWTH_PLAYER-self.energy.shortage*12.-self.grid.policy.rationing*0.08-self.military.policy.mobilization*0.012-self.military.home_damage*0.02-(if self.institutions.government=="caretaker"{0.3}else{0.});
         e.scenario_growth-=self.society.disruption("employment")*2.+self.society.disruption("defense")*0.3+self.society.disruption("health")*0.5;
         e.scenario_growth-=self.political.investigations.iter().filter(|case|case.status=="revealed").count() as f64*0.5;
         e.scenario_growth+=self.europe.growth_bonus;
-        // Isolement diplomatique : investisseurs, assureurs et partenaires se retirent (jusqu'à −2,5 points).
-        e.scenario_growth-=self.reactions.isolation*0.025;
+        // Isolement diplomatique : investisseurs, assureurs et partenaires se retirent (jusqu'à −1 point).
+        e.scenario_growth-=self.reactions.isolation*0.01;
         e.scenario_growth+=self.development.growth_bonus();
         e.scenario_growth-=self.counterpowers.revolts.iter().filter(|r|r.status=="active").map(|r|r.intensity*0.004*(1.+2.*(hour.saturating_sub(r.started_hour) as f64/1440.).min(1.))).sum::<f64>();
         if self.operations.initialized{e.scenario_growth-=self.operations.personnel(&e.profile.code)/self.demography.population.max(1.)*50.;}

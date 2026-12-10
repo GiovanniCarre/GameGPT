@@ -85,7 +85,7 @@ impl Nation{
         if hour%24==0{
             let aggressing=self.operations.campaigns.iter().any(|c|c.active&&c.a==player&&c.source=="national");
             if aggressing{for r in &mut self.relations{r.trust=(r.trust-0.05).max(-100.);}}
-            else{state.isolation=(state.isolation-0.15).max(0.);}
+            else{state.isolation=(state.isolation-100./365.).max(0.);}
         }
         self.reactions=state;
         for note in notes{self.log(hour,"diplomacy",note);}

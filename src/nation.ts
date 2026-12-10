@@ -34,7 +34,7 @@ export type NationAction=
  |{action:'meeting_territory';id:number;region_id:number;kind:'buy'|'sell';amount:number}
  |{action:'reset_notifications'}
  |{action:'operations';decision:OperationDecision}
- |{action:'meeting';target:string;kind:'country'|'party';subject:string;delay?:number}
+ |{action:'meeting';target:string;kind:'country'|'party';subject:string;delay?:number;reconcile?:boolean}
  |{action:'meeting_decision';id:number;choice:'begin'|'finish'|'cancel'|'reschedule'|'listen'|'trade'|'security'|'migration'|'support';delay?:number}
  |{action:'coalition';party:string;join:boolean}
  |{action:'national_policy';policy:NationalPolicy}

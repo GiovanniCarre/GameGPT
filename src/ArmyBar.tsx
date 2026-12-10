@@ -57,7 +57,7 @@ export function ArmyBar({game,loose,selectedArmy,busy,borders,picking,setPicking
     </div>}
     {!current&&loose.length>0&&<div className="army-actions" role="toolbar" aria-label="Actions des divisions sélectionnées">
       <strong><i/>Sélection</strong>
-      <small>{loose.length} division{plural(loose.length)}</small>
+      <small>{loose.length} division{plural(loose.length)} · clic droit sur une armée pour les affecter</small>
       {pickButton('Affecter à une frontière')}
     </div>}
     {current&&<div className="army-actions" role="toolbar" aria-label={`Actions de ${current.name}`} style={{['--army' as string]:armyColors[current.color%armyColors.length]}}>
@@ -80,8 +80,8 @@ export function ArmyBar({game,loose,selectedArmy,busy,borders,picking,setPicking
       <button type="button" className="army-close" title="Désélectionner (Échap)" onClick={()=>select(null)}>×</button>
     </div>}
     <div className="army-bar" role="toolbar" aria-label="Armées">
-      {armies.map(a=>{const list=members(a.id);return <div key={a.id} className={`army-chip${a.id===selectedArmy?' active':''}`} style={{['--army' as string]:armyColors[a.color%armyColors.length]}}>
-        <button type="button" className="army-chip-main" onClick={()=>select(a.id===selectedArmy?null:a.id)} title={a.id===selectedArmy?'Désélectionner':'Sélectionner l’armée'}>
+      {armies.map(a=>{const list=members(a.id);return <div key={a.id} className={`army-chip${a.id===selectedArmy?' active':''}`} style={{['--army' as string]:armyColors[a.color%armyColors.length]}} onContextMenu={event=>{event.preventDefault();if(!busy&&selectedArmy==null&&loose.length>0)void order({kind:'join_army',army:a.id,groups:loose});}}>
+        <button type="button" className="army-chip-main" onClick={()=>select(a.id===selectedArmy?null:a.id)} title={loose.length&&selectedArmy==null?`Clic droit : affecter ${loose.length} division${plural(loose.length)} à ${a.name}`:a.id===selectedArmy?'Désélectionner':'Sélectionner l’armée'}>
           <i/><span><strong>{a.name}</strong><small>{list.length} division{plural(list.length)}{a.reinforce_from!=null?' · ＋ recrues':''} · {a.front?`${a.offensive?'⚔ ':''}${countryFlag(a.front)} ${countryName(a.front)}`:'sans affectation'}</small></span>
         </button>
         {selectedArmy==null&&loose.length>0&&<button type="button" className="army-chip-add" disabled={busy} title={`Ajouter ${loose.length} division${plural(loose.length)} à ${a.name}`} onClick={()=>void order({kind:'join_army',army:a.id,groups:loose})}>+</button>}
