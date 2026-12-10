@@ -1,4 +1,6 @@
 use crate::{economy::Economy,nation::Nation,operations::{Operations,Group,equipment,distance}};
+/// Recrues que les centres d’instruction du joueur forment chaque semaine, par habitant disponible.
+const PLAYER_WEEKLY_TRAINING:f64=0.001;
 
 impl Operations {
     /// Above GROUP_TARGET formations, a country merges only as many pairs as it has extra groups:
@@ -87,7 +89,7 @@ impl Operations {
         let keep:Vec<bool>=self.groups.iter().map(|g|first.insert(g.country.clone())||!purgeable(g)).collect();
         for (g,_) in self.groups.iter().zip(&keep).filter(|(_,k)|!**k){
             let lost=self.destroyed_nominal.entry(g.country.clone()).or_default();
-            if ["infantry","armor"].contains(&g.branch.as_str()){lost[0]+=g.nominal;}
+            if crate::divisions::is_ground(&g.branch){lost[0]+=g.nominal;}
             lost[1]+=g.nominal;
             self.force_plan.garrisons.remove(&g.id);
         }
@@ -127,19 +129,26 @@ impl Operations {
         if recruits<100{return Err("Recrutez au moins cent soldats par décision.");}
         let group_limit=(target*0.10).floor().max(100.) as u32;
         let batches=(f64::from(recruits)/f64::from(group_limit)).ceil() as usize;
-        if self.groups.len()+batches>4096||self.groups.iter().filter(|g|g.country==code&&g.status!="destroyed").count()+batches>400{return Err("La limite des groupements est atteinte ; réduisez le recrutement.");}
+        if self.groups.len()+batches>crate::divisions::MAX_GROUPS||self.groups.iter().filter(|g|g.country==code&&g.status!="destroyed").count()+batches>600{return Err("La limite des groupements est atteinte ; réduisez le recrutement.");}
         let cost=f64::from(recruits)*0.025;
         if cost>e.gdp()*0.03{return Err("Ce recrutement dépasse 3 % du PIB en une décision ; augmentez les effectifs par étapes.");}
         // All constraints are checked before charging or creating formations.
+        // Capacité des centres d'instruction : 0,1 % de la population disponible par semaine (au moins 20 000).
+        // Les recrues déjà en formation passent avant ; les suivantes attendent leur tour, semaine après semaine.
+        let unavailable=self.territorial_impacts.iter().find(|v|v.country==code).map(|v|v.unavailable_population).unwrap_or(0.);
+        let weekly=((n.demography.population-unavailable).max(0.)*PLAYER_WEEKLY_TRAINING).max(20_000.);
+        let mut queued:f64=self.groups.iter().filter(|g|g.country==code&&g.status!="destroyed"&&g.ready_hour>hour).map(|g|g.personnel).sum();
+        let mut last_ready=hour+720;
         e.transfer(cost);let mut remaining=recruits;
         for batch in 0..batches {
             let count=((f64::from(remaining)/(batches-batch) as f64).ceil() as u32).min(group_limit);remaining-=count;
             let base=&bases[batch%bases.len()];let id=self.id();let people=f64::from(count);
-            self.groups.push(Group{id,country:code.clone(),name:format!("Soldats #{id}"),branch:"infantry".into(),personnel:people,nominal:people,equipment:equipment("infantry",people),position:base.position,destination:None,destination_region:None,base_id:base.id,automatic:true,ready_hour:hour+720,cooldown:hour,status:"training".into(),attack_target:None,stationed_since:None,movement_history:vec![],organization:1.,ai_plan:None,region_id:base.region_id,route:vec![],progress:0.,attack_zone:None,zone_id:0,destination_zone:None,army:None});
+            let ready_hour=hour+720+168*(queued/weekly).floor() as u64;queued+=people;last_ready=last_ready.max(ready_hour);
+            self.groups.push(Group{id,country:code.clone(),name:format!("Soldats #{id}"),branch:"infantry".into(),personnel:people,nominal:people,equipment:equipment("infantry",people),position:base.position,destination:None,destination_region:None,base_id:base.id,automatic:true,ready_hour,cooldown:hour,status:"training".into(),attack_target:None,stationed_since:None,movement_history:vec![],organization:1.,ai_plan:None,region_id:base.region_id,route:vec![],progress:0.,attack_zone:None,zone_id:0,destination_zone:None,army:None});
         }
-        self.report(hour,None,&code,format!("Recrutement : {recruits} soldats en formation pour {:.1} millions {}. Disponibles dans 30 jours ; effectif total réservé {:.0}.",cost,e.profile.currency,self.personnel(&code)));
+        self.report(hour,None,&code,format!("Recrutement : {recruits} soldats en formation pour {:.1} millions {}. Instruction de {:.0} recrues par semaine : premiers disponibles dans 30 jours, derniers dans {} jours ; effectif total réservé {:.0}.",cost,e.profile.currency,weekly,(last_ready-hour)/24,self.personnel(&code)));
         self.force_plan.personnel=personnel;
-        Ok("Recrutement financé ; soldats disponibles dans trente jours de jeu.".into())
+        Ok(format!("Recrutement financé ; soldats disponibles par vagues, les derniers dans {} jours de jeu.",(last_ready-hour)/24))
     }
 
     pub(crate) fn resume_offensives(&mut self,code:&str,hour:u64)->Result<String,&'static str> {

@@ -206,8 +206,9 @@ impl Military{
             let delivered=self.orders.iter().filter(|o|o.status=="ordered"&&o.work_hours.is_some_and(|work|work>=DELAYS[index(&o.kind).unwrap_or(0)] as f64)).map(|o|(o.id,o.kind.clone(),o.count)).collect::<Vec<_>>();
             for (id,kind,count) in delivered{for _ in 0..count{self.add_unit(&kind);}if let Some(o)=self.orders.iter_mut().find(|o|o.id==id){o.status="delivered".into();}notes.push(format!("Commande #{id} livrée : {count} unité(s) {} disponibles en réserve.",label(&kind)));}
             for s in &mut self.shipments{if s.status=="shipping"&&hour>=s.finish_hour{if s.resource=="ammunition"{self.ammunition=(self.ammunition+s.quantity).min(5000.);}else{self.fuel=(self.fuel+s.quantity).min(5000.);}s.status="delivered".into();notes.push(format!("Livraison #{} reçue : {:.0} lots de {}.",s.id,s.quantity,s.resource));}}
-            let reserve_target=(n.demography.population*(0.0005+self.policy.mobilization/100.*0.02)).min((n.demography.population*0.10-n.operations.personnel(code)).max(0.));self.reserves+=(reserve_target-self.reserves)*dt*4.;
-            let mut programs=e.program_services.unwrap_or([[100.;3];9]);
+            // La résistance des provinces annexées immobilise une partie des hommes mobilisables.
+            let reserve_target=((n.demography.population*(0.0005+self.policy.mobilization/100.*0.02)).min((n.demography.population*0.10-n.operations.personnel(code)).max(0.))).max(0.);self.reserves+=(reserve_target-self.reserves)*dt*4.;
+            let mut programs=e.program_services.unwrap_or([[100.;3];8]);
             if e.program_services.is_none(){programs[3]=[e.services[3];3];}
             for u in &mut self.units{
                 if u.status=="destroyed"{continue;}

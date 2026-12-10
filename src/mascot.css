@@ -1,0 +1,16 @@
+/* Gaston, pigeon diplomatique, rendu en 3D dans un petit canevas transparent. */
+.mascot{position:absolute;left:max(0px,calc(5vw - 110px));bottom:24px;z-index:4;width:380px;height:250px;animation:mascot-enter 1.2s 1.4s cubic-bezier(.2,.8,.2,1) backwards}
+@keyframes mascot-enter{from{opacity:0;transform:translateX(-50px)}}
+.mascot canvas{display:block;width:380px;height:250px}
+.mascot.hover{cursor:pointer}
+.mascot-key{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);border:0}
+.mascot-key:focus-visible{width:auto;height:auto;margin:0;clip:auto;left:50%;bottom:0;padding:4px 10px;font:600 12px var(--font-body);color:var(--color-primary-dark);background:var(--color-accent);border-radius:4px}
+
+/* Bulle de dialogue : sa position suit la tête (calculée à chaque image). */
+.mascot-bubble{position:absolute;left:150px;bottom:200px;width:max-content;max-width:300px;margin:0;padding:12px 15px;border-radius:14px 14px 14px 3px;pointer-events:none;
+  font:500 13px/1.45 var(--font-body);color:var(--color-primary-dark);background:#f6efdc;border:1px solid var(--color-accent);
+  box-shadow:0 10px 30px color-mix(in srgb,#000 40%,transparent);transform-origin:0 100%;animation:m-bubble .45s cubic-bezier(.2,1.4,.4,1) both}
+.mascot-bubble::after{content:'';position:absolute;left:-1px;bottom:-9px;border:9px solid transparent;border-left-color:var(--color-accent);border-bottom:0}
+@keyframes m-bubble{from{opacity:0;transform:scale(.6) translateY(8px)}}
+@media(max-width:900px){.mascot{left:-90px;bottom:30px;transform:scale(.8);transform-origin:0 100%}.mascot-bubble{max-width:220px;font-size:12px}}
+@media(prefers-reduced-motion:reduce){.mascot,.mascot-bubble{animation:none}}

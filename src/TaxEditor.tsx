@@ -16,7 +16,7 @@ export function TaxEditor({policy,change,currency,thresholds,accounts}:{policy:E
   const [base,setBase]=useState<CustomTax['base']>('consumption');
   const taxes=policy.custom_taxes||[];
   const symbol=currency==='EUR'?'€':'USD';
-  const core=[['vat','TVA normale',40,'%'],['vat_reduced','TVA réduite',Math.min(30,policy.vat),'%'],['corporate','Impôt sur les sociétés',60,'% des bénéfices'],['payroll','Cotisations sociales',70,'% de l’assiette salariale'],['property','Fiscalité immobilière',5,'% de l’assiette'],['carbon','Fiscalité carbone',300,`${symbol} / tonne`]] as const;
+  const core=[['vat','TVA normale',40,'%'],['vat_reduced','TVA réduite',Math.min(30,policy.vat),'%'],['corporate','Impôt sur les sociétés',60,'% des bénéfices'],['payroll','Cotisations sociales',70,'% de l’assiette salariale'],['property','Fiscalité immobilière',5,'% de l’assiette']] as const;
   function setRate(key:typeof core[number][0],value:number) {
     change({...policy,[key]:value,...(key==='vat'?{vat_reduced:Math.min(policy.vat_reduced,value)}:{})});
   }
@@ -30,7 +30,7 @@ export function TaxEditor({policy,change,currency,thresholds,accounts}:{policy:E
   }
   return <>
     <div className="economy-section-title"><h2>Projet de loi fiscale</h2><span>Les modifications restent un projet jusqu’au vote.</span></div>
-    <div className="tax-fields">{core.map(([key,label,max,unit])=><RateControl key={key} label={label} value={policy[key]} max={max} unit={unit} step={key==='carbon'?1:0.1} change={n=>setRate(key,n)}/>)}</div>
+    <div className="tax-fields">{core.map(([key,label,max,unit])=><RateControl key={key} label={label} value={policy[key]} max={max} unit={unit} step={0.1} change={n=>setRate(key,n)}/>)}</div>
     <h3>Impôt progressif sur le revenu</h3>
     <div className="income-brackets">{policy.income_rates.map((rate,i)=>{
       const label=i===0?`Jusqu’à ${decimal(thresholds[0],0)} ${symbol}`:i===4?`Au-delà de ${decimal(thresholds[3],0)} ${symbol}`:`De ${decimal(thresholds[i-1],0)} à ${decimal(thresholds[i],0)} ${symbol}`;

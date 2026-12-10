@@ -20,7 +20,7 @@ impl Operations {
         }
         if g.branch=="anti_missile"{return Err("Les antimissiles défendent automatiquement les forces proches. Faites un clic droit sur un lieu pour les repositionner.");}
         if g.ready_hour>hour||g.cooldown>hour{return Err("Cette unité n’est pas encore disponible.");}
-        if kind=="group"&&self.groups.iter().find(|v|v.id==target).is_some_and(|v|!["infantry","armor"].contains(&v.branch.as_str())){return Err("Une unité terrestre ne peut pas attaquer directement ce groupe. Visez une ville, une base ou des forces terrestres ; utilisez une frappe pour viser les avions.");}
+        if kind=="group"&&self.groups.iter().find(|v|v.id==target).is_some_and(|v|!crate::divisions::is_ground(&v.branch)){return Err("Une unité terrestre ne peut pas attaquer directement ce groupe. Visez une ville, une base ou des forces terrestres ; utilisez une frappe pour viser les avions.");}
         let (country,position)=self.tactical_target(kind,target).ok_or("La cible n’est plus disponible.")?;
         if !self.fighting(&actor,&country){return Err("Déclarez la guerre avant d’attaquer ce pays.");}
         // Une division attaque toujours une zone : celle de la cible.
@@ -41,7 +41,7 @@ impl Operations {
             let Some(target)=self.groups[i].attack_target.clone() else{continue;};
             let actor=self.groups[i].country.clone();
             let live=self.campaigns.iter().any(|c|c.active&&((c.a==actor&&c.b==target.country)||(c.b==actor&&c.a==target.country)));
-            let unsupported=target.kind=="group"&&self.groups.iter().find(|v|v.id==target.id).is_some_and(|v|!["infantry","armor"].contains(&v.branch.as_str()));
+            let unsupported=target.kind=="group"&&self.groups.iter().find(|v|v.id==target.id).is_some_and(|v|!crate::divisions::is_ground(&v.branch));
             let position=self.tactical_target(&target.kind,target.id).filter(|(country,_)|*country==target.country).map(|(_,point)|point);
             let g=&mut self.groups[i];
             if unsupported{g.automatic=true;g.ai_plan=None;g.attack_target=None;g.destination=None;g.destination_region=None;if g.personnel>0.&&g.ready_hour<=hour{g.status="ready".into();}continue;}

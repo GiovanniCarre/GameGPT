@@ -13,7 +13,7 @@ export function PoliticsPanel({game,page,busy,act,onDiplomacy,control}:{game:Gam
   const [opponent,setOpponent]=useState(n.parties.find(p=>!p.coalition)?.id||''),[days,setDays]=useState(30);
   useEffect(()=>setTab(page),[page]);
   if(!state?.initialized)return <article className="nation-card"><h2>Institutions à mettre à jour</h2><p>La confiance, les motions et les élections nécessitent la nouvelle version du moteur local.</p></article>;
-  if(n.counterpowers?.regime==='empire')return <article className="nation-card"><h2>Assemblée suspendue</h2><p>Le parti dirigeant reste au pouvoir. Les votes, la censure et les élections législatives sont suspendus ; la population et les syndicats peuvent toujours réagir.</p><p>Popularité : {decimal(n.popularity,1)} / 100 · stabilité : {decimal(n.stability,1)} / 100</p></article>;
+  if(['dictatorship','empire'].includes(n.counterpowers?.regime||''))return <article className="nation-card"><h2>Assemblée suspendue</h2><p>Le parti dirigeant reste au pouvoir. Les votes, la censure et les élections législatives sont suspendus ; la population et les syndicats peuvent toujours réagir.</p><p>Popularité : {decimal(n.popularity,1)} / 100 · stabilité : {decimal(n.stability,1)} / 100</p></article>;
   const ended=state.president==='removed',locked=busy||ended;
   const total=n.parties.reduce((sum,p)=>sum+p.seats,0),majority=Math.floor(total/2)+1,coalition=n.parties.filter(p=>p.coalition).reduce((sum,p)=>sum+p.seats,0),threshold=Math.ceil(total*2/3);
   const pending=state.motions.find(m=>m.status==='pending'),campaign=state.elections.find(v=>v.status==='campaign'),emergency=state.emergency_until!==null&&state.emergency_until>game.elapsed_hours;

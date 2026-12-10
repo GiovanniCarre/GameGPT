@@ -1,15 +1,23 @@
 use crate::{operations::{Operations,Campaign,distance,advance_toward},nation::Nation,economy::Economy};
+/// Civils tués par impact (un missile non intercepté compte deux impacts) : une ville, avant le facteur
+/// de densité (×1 à ×5), soit 20 à 100 civils par missile ; une base militaire, une douzaine par missile.
+/// Coût annuel d’un militaire en millions : solde, entretien et équipement courant (120 000 €).
+/// Ce qui dépasse le budget du ministère de la Défense s’ajoute aux dépenses publiques.
+pub(crate) const SOLDIER_ANNUAL_COST:f64=0.12;
+const CITY_STRIKE_CIVILIANS:f64=10.;
+const BASE_STRIKE_CIVILIANS:f64=6.;
 impl Operations{
     pub fn start_campaign(&mut self,a:&str,b:&str,region_id:u32,region_name:String,objective:[f64;2],hour:u64,source:&str){
         if !self.initialized||self.fighting(a,b)||self.campaigns.iter().any(|c|((c.a==a&&c.b==b)||(c.a==b&&c.b==a))&&c.ended_hour.is_some_and(|h|hour.saturating_sub(h)<720)){return;}
-        if self.campaigns.len()>=128{if let Some(i)=self.campaigns.iter().position(|c|!c.active){self.campaigns.remove(i);}else{return;}}
+        // Place libérée : d'abord une guerre finie depuis plus de 180 jours, pour garder l'historique qui porte les trêves.
+        if self.campaigns.len()>=128{if let Some(i)=self.campaigns.iter().position(|c|!c.active&&c.ended_hour.is_none_or(|h|hour.saturating_sub(h)>=4320)).or_else(||self.campaigns.iter().position(|c|!c.active)){self.campaigns.remove(i);}else{return;}}
         // Load the actual main city of the objective province on demand, keeping the atlas shared.
         if !self.cities.iter().any(|c|c.region_id==region_id&&c.country==b)&&self.cities.len()<15000{
             let town=self.atlas_cities["features"].as_array().into_iter().flatten().filter(|f|f["properties"]["REGION_ID"].as_u64()==Some(u64::from(region_id))).max_by(|a,b|a["properties"]["POP_MAX"].as_f64().unwrap_or(0.).total_cmp(&b["properties"]["POP_MAX"].as_f64().unwrap_or(0.))).cloned();
             if let Some(f)=town{if let (Some(x),Some(y))=(f["geometry"]["coordinates"][0].as_f64(),f["geometry"]["coordinates"][1].as_f64()){let id=self.id();self.cities.push(crate::operations::City{id,place_id:f["properties"]["PLACE_ID"].as_u64().unwrap_or(0),country:b.into(),name:f["properties"]["NAME"].as_str().unwrap_or("Ville").into(),region_id,position:[x,y],population:f["properties"]["POP_MAX"].as_f64().unwrap_or(0.).max(0.),damage:0.,controlled_by:None,occupied_since:None});}}
         }
         let objective=self.cities.iter().filter(|c|c.region_id==region_id&&c.country==b&&c.population>0.).max_by(|a,b|a.population.total_cmp(&b.population)).map(|c|c.position).unwrap_or(objective);
-        let ground=|country:&str|self.groups.iter().filter(|g|g.country==country&&g.ready_hour<=hour&&g.status!="destroyed"&&["infantry","armor"].contains(&g.branch.as_str())).map(|g|g.personnel).sum::<f64>();let war_data=crate::war_reports::WarData{baseline_a:Some(self.army_snapshot(a,hour)),baseline_b:Some(self.army_snapshot(b,hour)),ground_baseline_a:Some(ground(a)),ground_baseline_b:Some(ground(b)),surrender_rules_version:1,..Default::default()};let id=self.id();self.campaigns.push(Campaign{id,a:a.into(),b:b.into(),region_id,region_name:region_name.clone(),objective,started_hour:hour,ended_hour:None,score:0.,losses_a:0.,losses_b:0.,civilians:0.,active:true,status:"active".into(),source:source.into(),occupied:vec![],capitulated:None,last_report_hour:None,report_losses_a:0.,report_losses_b:0.,report_civilians:0.,front_regions:vec![region_id],war_data,first_action:None});self.report(hour,Some(id),a,format!("Guerre entre {a} et {b} sur l’ensemble du territoire : première offensive vers {region_name}. Le front se forme le long de la frontière : les divisions attaquent de province en province, vos ordres manuels restent prioritaires."));
+        let ground=|country:&str|self.groups.iter().filter(|g|g.country==country&&g.ready_hour<=hour&&g.status!="destroyed"&&crate::divisions::is_ground(&g.branch)).map(|g|g.personnel).sum::<f64>();let war_data=crate::war_reports::WarData{baseline_a:Some(self.army_snapshot(a,hour)),baseline_b:Some(self.army_snapshot(b,hour)),ground_baseline_a:Some(ground(a)),ground_baseline_b:Some(ground(b)),surrender_rules_version:1,..Default::default()};let id=self.id();self.campaigns.push(Campaign{id,a:a.into(),b:b.into(),region_id,region_name:region_name.clone(),objective,started_hour:hour,ended_hour:None,score:0.,losses_a:0.,losses_b:0.,civilians:0.,active:true,status:"active".into(),source:source.into(),occupied:vec![],capitulated:None,last_report_hour:None,report_losses_a:0.,report_losses_b:0.,report_civilians:0.,front_regions:vec![region_id],war_data,first_action:None});self.report(hour,Some(id),a,format!("Guerre entre {a} et {b} sur l’ensemble du territoire : première offensive vers {region_name}. Le front se forme le long de la frontière : les divisions attaquent de province en province, vos ordres manuels restent prioritaires."));
     }
     fn resolve_missions(&mut self,n:&mut Nation,e:&mut Economy,hour:u64){
         let due:Vec<_>=self.missions.iter().enumerate().filter(|(_,m)|m.status=="pending"&&m.execute_hour<=hour).map(|(i,_)|i).collect();
@@ -22,8 +30,9 @@ impl Operations{
             let impacts=f64::from(mission.quantity-intercepted)*2.;let civilian_factor=if mission.actor==e.profile.code&&n.development.has("precision_guidance"){0.65}else{1.};let mut killed=0.;let mut civilians=0.;let mut destroyed_equipment:Vec<(String,f64)>=vec![];
             let population=if mission.target_country==e.profile.code{n.demography.population}else{n.relations.iter().find(|r|r.code==mission.target_country).map(|r|r.population).unwrap_or(1.)};let reserves=if mission.target_country==e.profile.code{n.military.reserves}else{0.};let civilian_available=(population-self.personnel(&mission.target_country)-reserves-1.).max(0.);
             match mission.target_kind.as_str(){
-                "city"=>{if let Some(city)=self.cities.iter_mut().find(|c|c.id==mission.target_id){civilians=(impacts*250.*civilian_factor*(city.population/100_000.).sqrt().clamp(0.5,3.)).min(city.population).min(civilian_available);city.population-=civilians;city.damage=(city.damage+impacts*3.).min(100.);}},
-                "base"=>{if let Some(base)=self.bases.iter_mut().find(|b|b.id==mission.target_id){let before=base.health;base.health=(base.health-impacts*8.).max(0.);if before>0.&&base.health<=0.{destroyed_equipment.push(("base".into(),1.));}}for g in self.groups.iter_mut().filter(|g|g.country==mission.target_country&&distance(g.position,mission.position)<30.){let before=g.equipment;let loss=(g.personnel*0.003).min(80.)*impacts;let loss=loss.min(g.personnel);g.personnel-=loss;killed+=loss;g.equipment=(g.equipment-impacts*2.).max(0.);if g.personnel<1.{g.status="destroyed".into();g.equipment=0.;}destroyed_equipment.push((g.branch.clone(),(before-g.equipment).max(0.)));}civilians=(impacts*1200.*civilian_factor).min(civilian_available);},
+                "city"=>{if let Some(city)=self.cities.iter_mut().find(|c|c.id==mission.target_id){// Frappe conventionnelle sur une ville : 20 à 100 civils par missile selon la densité ; l'essentiel est matériel.
+                    civilians=(impacts*CITY_STRIKE_CIVILIANS*civilian_factor*(city.population/100_000.).sqrt().clamp(1.,5.)).min(city.population).min(civilian_available);city.population-=civilians;city.damage=(city.damage+impacts*4.).min(100.);}},
+                "base"=>{if let Some(base)=self.bases.iter_mut().find(|b|b.id==mission.target_id){let before=base.health;base.health=(base.health-impacts*8.).max(0.);if before>0.&&base.health<=0.{destroyed_equipment.push(("base".into(),1.));}}for g in self.groups.iter_mut().filter(|g|g.country==mission.target_country&&distance(g.position,mission.position)<30.){let before=g.equipment;let loss=(g.personnel*0.003).min(80.)*impacts;let loss=loss.min(g.personnel);g.personnel-=loss;killed+=loss;g.equipment=(g.equipment-impacts*2.).max(0.);if g.personnel<1.{g.status="destroyed".into();g.equipment=0.;}destroyed_equipment.push((g.branch.clone(),(before-g.equipment).max(0.)));}civilians=(impacts*BASE_STRIKE_CIVILIANS*civilian_factor).min(civilian_available);},
                 _=>{if let Some(g)=self.groups.iter_mut().find(|g|g.id==mission.target_id&&g.country==mission.target_country){let before=g.equipment;killed=((g.personnel*0.005).min(120.)*impacts).min(g.personnel);g.personnel-=killed;g.equipment=(g.equipment-impacts*3.).max(0.);if g.personnel<1.{g.status="destroyed".into();g.equipment=0.;}destroyed_equipment.push((g.branch.clone(),(before-g.equipment).max(0.)));}}
             }
             self.casualties(n,e,&mission.target_country,killed,false);self.casualties(n,e,&mission.target_country,civilians,true);
@@ -54,9 +63,9 @@ impl Operations{
         for g in self.groups.iter_mut().filter(|g|g.country==e.profile.code&&g.status!="destroyed"){let loss=legacy.min(g.personnel);g.personnel-=loss;legacy-=loss;if legacy<=0.{break;}}
         self.legacy_losses=n.military.total_losses;
         self.tick_force_plan(n,e,hour);self.consolidate_groups(n,hour);self.organize_divisions(n,hour);
-        // Zones prises rendues à la paix, puis IA des fronts et des armées affectées à une frontière.
+        // Zones prises rendues à la paix, puis armées des pays IA (une par front), IA des fronts et armées affectées à une frontière.
         self.settle_zone_control(n);
-        let control=self.controllers(n);self.division_ai(n,e,&control,hour);self.army_ai(n,e,&control,hour,None);self.follow_targets(hour);
+        let control=self.controllers(n);self.ai_armies(n,e,&control,&e.profile.code,hour);self.division_ai(n,e,&control,hour);self.ai_landings(n,e,&control,&e.profile.code,hour);self.army_ai(n,e,&control,hour,None);self.follow_targets(hour);
         // Déplacements : les divisions vont de zone en zone, les autres forces en ligne droite.
         for index in 0..self.groups.len(){
             if self.groups[index].status=="destroyed"||self.groups[index].ready_hour>hour{continue;}
@@ -70,19 +79,25 @@ impl Operations{
                 else{g.stationed_since=None;g.position=advance_toward(g.position,to,speed);g.status="moving".into();}
             }
             let g=&mut self.groups[index];
-            if g.position!=previous{g.movement_history.push(crate::operations::MovementPoint{hour,position:g.position});if g.movement_history.len()>128{g.movement_history.remove(0);}}
+            if g.position!=previous{g.movement_history.push(crate::operations::MovementPoint{hour,position:g.position});if g.movement_history.len()>crate::history::MOVEMENT_LIMIT{g.movement_history.remove(0);}}
         }
+        // Convois : embarquement, traversée et arrivée sur la côte, avant les combats de l'heure.
+        self.tick_landings(n,e,hour);
         self.resolve_missions(n,e,hour);
         // Combats de zone, récupération hors combat, puis nouvelle ligne de front.
         let engaged=self.province_battles(n,e,&control,hour);
         self.recover_divisions(&engaged,hour);
+        self.advance_attrition(n,e,hour);
         // Résistance des provinces occupées, rebelles et divisions envoyées contre eux.
         self.tick_insurgency(n,e,hour);
         let control=self.controllers(n);self.update_fronts(&control);
         for i in 0..self.campaigns.len(){let c=self.campaigns[i].clone();if !c.active{continue;}
             let territorial=self.territorial_score(&c,n);self.campaigns[i].score=territorial;
-            let pa=self.groups.iter().filter(|g|g.country==c.a&&g.ready_hour<=hour&&g.status!="destroyed"&&["infantry","armor"].contains(&g.branch.as_str())).map(|g|g.personnel).sum::<f64>();let pb=self.groups.iter().filter(|g|g.country==c.b&&g.ready_hour<=hour&&g.status!="destroyed"&&["infantry","armor"].contains(&g.branch.as_str())).map(|g|g.personnel).sum::<f64>();let na=c.war_data.ground_baseline_a.unwrap_or(pa).max(pa+self.campaigns[i].losses_a);let nb=c.war_data.ground_baseline_b.unwrap_or(pb).max(pb+self.campaigns[i].losses_b);
-            if c.capitulated.is_none(){let loser=if (na>0.&&pa<na*0.35)||self.campaigns[i].score<=-80.||self.territorial_impacts.iter().any(|v|v.country==c.a&&v.occupation>=0.95){Some(c.a.clone())}else if (nb>0.&&pb<nb*0.35)||self.campaigns[i].score>=85.||self.territorial_impacts.iter().any(|v|v.country==c.b&&v.occupation>=0.95){Some(c.b.clone())}else{None};if let Some(loser)=loser{self.campaigns[i].capitulated=Some(loser.clone());self.campaigns[i].status="surrender_requested".into();let surrendered=self.campaigns[i].clone();self.incoming_peace(n,e,&surrendered,hour);self.report(hour,Some(c.id),&loser,format!("{loser} demande la fin des combats. Les opérations continuent jusqu’à la signature d’un traité ; négociez les conditions de paix."));}}
+            let pa=self.groups.iter().filter(|g|g.country==c.a&&g.status!="destroyed"&&crate::divisions::is_ground(&g.branch)).map(|g|g.personnel).sum::<f64>();let pb=self.groups.iter().filter(|g|g.country==c.b&&g.status!="destroyed"&&crate::divisions::is_ground(&g.branch)).map(|g|g.personnel).sum::<f64>();let na=c.war_data.ground_baseline_a.unwrap_or(pa).max(pa+self.campaigns[i].losses_a);let nb=c.war_data.ground_baseline_b.unwrap_or(pb).max(pb+self.campaigns[i].losses_b);
+            // Reddition : armée de terre (recrues en formation comprises) sous 35 % de ce qu'elle a été, à condition
+            // d'avoir aussi perdu du terrain (15 % du pays ou la capitale) ; sinon la fatigue mène à un cessez-le-feu.
+            let beaten=|code:&str|self.territorial_impacts.iter().find(|v|v.country==code).is_some_and(|v|v.occupation>=0.15)||self.capital_lost(n,code);
+            if c.capitulated.is_none(){let loser=if (na>0.&&pa<na*0.35&&beaten(&c.a))||self.campaigns[i].score<=-80.||self.territorial_impacts.iter().any(|v|v.country==c.a&&v.occupation>=0.95){Some(c.a.clone())}else if (nb>0.&&pb<nb*0.35&&beaten(&c.b))||self.campaigns[i].score>=85.||self.territorial_impacts.iter().any(|v|v.country==c.b&&v.occupation>=0.95){Some(c.b.clone())}else{None};if let Some(loser)=loser{self.campaigns[i].capitulated=Some(loser.clone());self.campaigns[i].status="surrender_requested".into();let surrendered=self.campaigns[i].clone();self.incoming_peace(n,e,&surrendered,hour);self.report(hour,Some(c.id),&loser,format!("{loser} demande la fin des combats. Les opérations continuent jusqu’à la signature d’un traité ; négociez les conditions de paix."));}}
             if let Some(w)=n.wars.iter_mut().find(|w|w.active&&w.target==c.b&&c.a==e.profile.code){w.progress=self.campaigns[i].score;w.losses=self.campaigns[i].losses_a;}
             if let Some(w)=n.world.wars.iter_mut().find(|w|w.active&&w.attacker==c.a&&w.defender==c.b){w.progress=self.campaigns[i].score;w.losses=self.campaigns[i].losses_a+self.campaigns[i].losses_b;}
         }
@@ -90,7 +105,7 @@ impl Operations{
         for actor in actors{self.ai_strikes(n,e,&actor,hour);}
         self.settle_complete_occupations(n,e,hour);self.tick_treaties(n,e,hour);self.fortnight_reports(n,e,hour);self.tick_industry(n,e,hour);if hour%24==0{let defeated:Vec<_>=self.campaigns.iter().filter(|c|c.active&&c.capitulated.is_some()).cloned().collect();for c in defeated{self.incoming_peace(n,e,&c,hour);}}
         if hour%24==0{self.tick_finance(n,e,hour);self.foreign_demobilization(n,e,hour);self.foreign_logistics(n,e,hour);self.ai_peace_offers(n,e,hour);self.ai_player_decisions(n,e,hour);self.purge_destroyed_groups(n,hour);}
-        self.annual_cost=(self.personnel(&e.profile.code)*0.045+self.bases.iter().filter(|b|b.country==e.profile.code&&b.health>0.).count() as f64*12.-e.accounts(&e.policy).ministries[3]).max(0.);
+        self.annual_cost=(self.personnel(&e.profile.code)*SOLDIER_ANNUAL_COST*self.cost_scale()+self.bases.iter().filter(|b|b.country==e.profile.code&&b.health>0.).count() as f64*12.-e.accounts(&e.policy).ministries[3]).max(0.);
         if self.vassals.iter().any(|(v,_)|v==&e.profile.code){self.annual_cost+=e.gdp()*0.02;}
         // Existing equipment deliveries join the map forces; people remain a subset of population.
         for unit in n.military.units.iter().filter(|u|!self.processed_units.contains(&u.id)).cloned().collect::<Vec<_>>(){self.processed_units.push(unit.id);let branch=match unit.kind.as_str(){"fighter"|"bomber"=>"air","air_defense"=>"anti_missile","artillery"=>"missile",value=>value};if let Some(g)=self.groups.iter_mut().find(|g|g.country==e.profile.code&&g.branch==branch&&g.status!="destroyed"){g.equipment+=1.;}}

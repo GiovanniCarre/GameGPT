@@ -16,7 +16,7 @@ pub enum Decision{ForceBudget{policy:Policy,expected_version:u64,method:String},
 impl Political{
     fn check_force(&self,n:&Nation,hour:u64,method:&str)->Result<(),&'static str>{
         if !["decree","49_3"].contains(&method){return Err("Choisissez le décret ou le 49.3.");}
-        if n.counterpowers.regime=="empire"&&method=="49_3"{return Err("L’Assemblée est suspendue ; il n’y a pas de vote de censure.");}
+        if n.counterpowers.autocratic()&&method=="49_3"{return Err("L’Assemblée est suspendue ; il n’y a pas de vote de censure.");}
         if self.procedure.as_ref().is_some_and(|p|p.status=="pending"){return Err("Un engagement de responsabilité attend sa résolution.");}
         if self.last_force.is_some_and(|h|hour.saturating_sub(h)<168){return Err("Attendez sept jours entre deux passages en force.");}
         if method=="49_3"{

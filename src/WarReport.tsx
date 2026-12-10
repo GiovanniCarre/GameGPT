@@ -39,7 +39,8 @@ export function WarReport({game,briefing:b,live=false,kind="period"}:{game:GameS
   const title=kind==='final'?'Bilan final':kind==='negotiation'?'Bilan à la négociation':live?'Situation du conflit':'Bilan de la quinzaine';
   const periodic=!live&&kind==='period';
   const lost=(side:Side,branch:string)=>side.material.find(v=>v.branch===branch)?.quantity??0;
-  const remaining=(side:Side,branch:string)=>side.current.equipment.find(v=>v.branch===branch)?.quantity??0;
+  // Arrondis du moteur : un reste à peine négatif s'afficherait « -0 ».
+  const remaining=(side:Side,branch:string)=>Math.max(0,side.current.equipment.find(v=>v.branch===branch)?.quantity??0);
   const rows:Row[]=[
     {label:'Militaires engagés',values:[whole(left.current.personnel),whole(right.current.personnel)],sub:left.initial&&right.initial?[`sur ${whole(left.initial.personnel)} au départ`,`sur ${whole(right.initial.personnel)} au départ`]:undefined,better:'high',raw:[left.current.personnel,right.current.personnel]},
     periodic

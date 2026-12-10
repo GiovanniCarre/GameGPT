@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 pub const MODEL_VERSION: u32 = 1;
-pub const MINISTRIES: [&str; 9] = [
+pub const MINISTRIES: [&str; 8] = [
     "Solidarités et retraites",
     "Santé",
     "Éducation",
@@ -11,10 +11,9 @@ pub const MINISTRIES: [&str; 9] = [
     "Justice",
     "Transports et infrastructures",
     "Recherche et industrie",
-    "Écologie et énergie",
 ];
-const SHARES: [f64; 9] = [0.445, 0.205, 0.12, 0.04, 0.035, 0.02, 0.065, 0.03, 0.04];
-pub const PROGRAM_NAMES: [[&str; 3]; 9] = [
+const SHARES: [f64; 8] = [0.445, 0.205, 0.12, 0.04, 0.035, 0.02, 0.085, 0.05];
+pub const PROGRAM_NAMES: [[&str; 3]; 8] = [
     ["Retraites", "Allocations et solidarité", "Accompagnement vers l’emploi"],
     ["Hôpitaux", "Soins de proximité", "Prévention"],
     ["Écoles primaires", "Enseignement secondaire", "Enseignement supérieur"],
@@ -23,13 +22,12 @@ pub const PROGRAM_NAMES: [[&str; 3]; 9] = [
     ["Tribunaux", "Administration pénitentiaire", "Accès au droit"],
     ["Routes et ouvrages", "Réseau ferroviaire", "Ports et aéroports"],
     ["Recherche publique", "Innovation industrielle", "Formation et transfert technologique"],
-    ["Énergies renouvelables", "Efficacité énergétique", "Eau et biodiversité"],
 ];
-pub fn default_sector_allocations() -> [[f64; 3]; 9] {
+pub fn default_sector_allocations() -> [[f64; 3]; 8] {
     [
         [65., 25., 10.], [60., 20., 20.], [35., 35., 30.],
         [50., 25., 25.], [55., 30., 15.], [45., 40., 15.],
-        [45., 35., 20.], [45., 35., 20.], [45., 35., 20.],
+        [45., 35., 20.], [45., 35., 20.],
     ]
 }
 fn program_delay(sector: usize, program: usize) -> f64 {
@@ -41,14 +39,13 @@ fn program_delay(sector: usize, program: usize) -> f64 {
         _ => 0.5,
     }
 }
-const TAX_WEIGHTS: [f64; 8] = [0.14, 0.065, 0.05, 0.355, 0.05, 0.015, 0.16, 0.165];
-pub const TAX_LABELS: [&str; 8] = [
+const TAX_WEIGHTS: [f64; 7] = [0.14, 0.065, 0.05, 0.355, 0.05, 0.175, 0.165];
+pub const TAX_LABELS: [&str; 7] = [
     "TVA",
     "Impôt sur le revenu",
     "Impôt sur les sociétés",
     "Cotisations sociales",
     "Fiscalité immobilière",
-    "Fiscalité environnementale",
     "Autres impôts et taxes",
     "Recettes non fiscales",
 ];
@@ -103,14 +100,13 @@ pub struct Policy {
     pub corporate: f64,
     pub payroll: f64,
     pub property: f64,
-    pub carbon: f64,
     pub income_rates: [f64; 5],
-    pub ministry_multipliers: [f64; 9],
+    pub ministry_multipliers: [f64; 8],
     pub index_budgets: bool,
     #[serde(default)]
     pub custom_taxes: Vec<CustomTax>,
     #[serde(default = "default_sector_allocations")]
-    pub sector_allocations: [[f64; 3]; 9],
+    pub sector_allocations: [[f64; 3]; 8],
 }
 impl Default for Policy {
     fn default() -> Self {
@@ -120,9 +116,8 @@ impl Default for Policy {
             corporate: 25.,
             payroll: 40.,
             property: 0.7,
-            carbon: 50.,
             income_rates: [0., 11., 30., 41., 45.],
-            ministry_multipliers: [1.; 9],
+            ministry_multipliers: [1.; 8],
             index_budgets: true,
             custom_taxes: Vec::new(),
             sector_allocations: default_sector_allocations(),
@@ -171,7 +166,6 @@ impl Policy {
             (self.corporate, 60.),
             (self.payroll, 70.),
             (self.property, 5.),
-            (self.carbon, 300.),
         ] {
             if !n.is_finite() || n < 0. || n > max {
                 return Err("Un taux fiscal est hors des limites du modèle.");
@@ -261,10 +255,10 @@ pub struct Economy {
     #[serde(default)] pub credit_premium: f64,
     pub output_gap: f64,
     pub price_shock: f64,
-    pub services: [f64; 9],
+    pub services: [f64; 8],
     // Old saves inherit each sector's previous capacity across its three programs.
     #[serde(default)]
-    pub program_services: Option<[[f64; 3]; 9]>,
+    pub program_services: Option<[[f64; 3]; 8]>,
     pub ledger: Ledger,
     pub completed_years: Vec<Ledger>,
     pub history: Vec<Point>,
@@ -275,6 +269,9 @@ pub struct Economy {
     #[serde(default)] pub scenario_payroll_relief: f64,
     #[serde(default)] pub scenario_growth: f64,
     #[serde(default)] pub scenario_inflation: f64,
+    /// Dépenses publiques normales des territoires annexés : elles font partie de la référence
+    /// de la surchauffe et ne sont donc pas comptées comme une relance inflationniste.
+    #[serde(default)] pub annexed_reference: f64,
     #[serde(default)] pub bond_debt: f64,
     #[serde(default)] pub bond_interest: f64,
 }
@@ -289,8 +286,8 @@ pub struct TaxRevenue {
 }
 #[derive(Clone, Serialize)]
 pub struct Accounts {
-    pub revenues: [f64; 8],
-    pub ministries: [f64; 9],
+    pub revenues: [f64; 7],
+    pub ministries: [f64; 8],
     pub revenue: f64,
     pub primary: f64,
     pub interest: f64,
@@ -329,8 +326,8 @@ impl Economy {
             pending: None,
             output_gap: 0.,
             price_shock: 0.,
-            services: [100.; 9],
-            program_services: Some([[100.; 3]; 9]),
+            services: [100.; 8],
+            program_services: Some([[100.; 3]; 8]),
             ledger: Ledger {
                 year: 2026,
                 opening_debt: debt,
@@ -339,7 +336,7 @@ impl Economy {
             completed_years: vec![],
             history: vec![],
             decisions: vec![],
-            scenario_spending: 0., scenario_revenue:0.,territorial_disruption:0., scenario_tax_relief:0., scenario_payroll_relief:0., scenario_growth: 0., scenario_inflation: 0.,
+            scenario_spending: 0., scenario_revenue:0.,territorial_disruption:0., scenario_tax_relief:0., scenario_payroll_relief:0., scenario_growth: 0., scenario_inflation: 0., annexed_reference: 0.,
             bond_debt:0.,bond_interest:0.,
         };
         e.record(0);
@@ -347,6 +344,11 @@ impl Economy {
     }
     pub fn gdp(&self) -> f64 {
         self.real_gdp * self.price_index
+    }
+    /// Niveau moyen des ministères (1 = budget de référence), pondéré par leur poids dans les dépenses.
+    /// Les dépenses publiques des territoires annexés suivent ce niveau.
+    pub fn ministry_level(&self) -> f64 {
+        SHARES.iter().zip(self.policy.ministry_multipliers.iter()).map(|(s, m)| s * m).sum::<f64>() / SHARES.iter().sum::<f64>()
     }
     pub fn baseline_primary(&self) -> f64 {
         self.profile.gdp_million
@@ -393,11 +395,10 @@ impl Economy {
             response(p.corporate, base.corporate, 1.2),
             response(p.payroll, base.payroll, 0.6) * employment,
             response(p.property, base.property, 1.),
-            response(p.carbon, base.carbon, 0.4),
             1.,
             1.,
         ];
-        let mut revenues: [f64;8] = std::array::from_fn(|i| {
+        let mut revenues: [f64;7] = std::array::from_fn(|i| {
             self.gdp() * self.profile.revenue_ratio / 100. * TAX_WEIGHTS[i] * factors[i] * (1.-self.territorial_disruption).clamp(0.,1.)
         });
         revenues[2]=(revenues[2]-self.scenario_tax_relief).max(0.);
@@ -498,7 +499,7 @@ impl Economy {
             self.cash += -funding - repayment-settled;
         }
         let tax_delta = a.revenue / self.gdp() * 100. - self.profile.revenue_ratio;
-        let reference = self.baseline_primary() * self.consumer_index;
+        let reference = self.baseline_primary() * self.consumer_index + self.annexed_reference;
         let stimulus = ((a.primary - reference) / self.gdp() * 100. * 0.65 - tax_delta * 0.45)
             .clamp(-12., 12.);
         self.output_gap += (stimulus - self.output_gap) * dt * 3.;
@@ -540,7 +541,7 @@ impl Economy {
         let reference_allocations = default_sector_allocations();
         let funding_ratio=if self.credit_blocked{(a.revenue/a.spending.max(1.)).clamp(0.15,1.)}else{1.};
         let programs = self.program_services.as_mut().unwrap();
-        for i in 0..9 {
+        for i in 0..8 {
             let real_funding = self.policy.ministry_multipliers[i]
                 * if self.policy.index_budgets {
                     1.
@@ -629,7 +630,7 @@ impl Economy {
         .map(|(_, text)| *text)
         .collect();
         let program_services = self.program_services.unwrap_or_else(|| std::array::from_fn(|i| [self.services[i]; 3]));
-        let program_delays: [[f64; 3]; 9] = std::array::from_fn(|i| std::array::from_fn(|j| program_delay(i, j)));
+        let program_delays: [[f64; 3]; 8] = std::array::from_fn(|i| std::array::from_fn(|j| program_delay(i, j)));
         json!({"territorial_disruption":self.territorial_disruption,"available_gdp":self.gdp()*(1.-self.territorial_disruption),"arrears":self.arrears,"credit_blocked":self.credit_blocked,"credit_premium":self.credit_premium,"model_version":self.model_version,"profile":self.profile,"policy":self.policy,"policy_version":self.policy_version,"pending":self.pending,"gdp":self.gdp(),"real_gdp":self.real_gdp,"growth":self.growth,"real_growth_since_start":(self.real_gdp/self.profile.gdp_million-1.)*100.,"nominal_growth_since_start":(self.gdp()/self.profile.gdp_million-1.)*100.,"inflation":self.inflation,"unemployment":self.unemployment,"debt":self.debt,"debt_ratio":self.debt/self.gdp()*100.,"cash":self.cash,"coupon":if self.debt>0. {a.interest/self.debt*100.} else {0.},"borrowing_rate":self.borrowing_rate(),"gdp_per_capita":self.gdp()*1e6/self.profile.population.max(1.),"purchasing_power_index":self.real_gdp/self.profile.gdp_million*((100.-self.unemployment)/(100.-self.profile.unemployment).max(1.))*100.,"accounts":a,"ledger":self.ledger,"completed_years":self.completed_years,"history":self.history,"services":self.services,"program_services":program_services,"program_names":PROGRAM_NAMES,"program_delays":program_delays,"sector_reference_allocations":default_sector_allocations(),"ministries":MINISTRIES,"tax_labels":TAX_LABELS,"income_thresholds":self.thresholds(),"decisions":self.decisions,"warnings":warnings})
     }
     pub fn valid(&self) -> bool {
@@ -659,6 +660,7 @@ impl Economy {
                 self.scenario_payroll_relief,
                 self.scenario_growth,
                 self.scenario_inflation,
+                self.annexed_reference,
                 self.bond_debt,
                 self.bond_interest,
             ]
@@ -671,6 +673,7 @@ impl Economy {
             && self.cash >= 0.
             && self.arrears>=0.&&self.credit_premium>=0.
             && self.scenario_spending >= 0.
+            && self.annexed_reference >= 0.
             && self.scenario_tax_relief >= 0.
             && self.scenario_payroll_relief >= 0.
             && self.bond_debt >= 0. && self.bond_interest >= 0.
@@ -735,7 +738,7 @@ mod tests {
         let mut p = e.policy.clone();
         p.vat = 25.;
         assert!(e.accounts(&p).revenue > e.accounts(&e.policy).revenue);
-        p.ministry_multipliers = [0.25; 9];
+        p.ministry_multipliers = [0.25; 8];
         assert!(e.accounts(&p).balance > 0.);
         e.policy = p;
         e.debt = 1.;
@@ -768,7 +771,7 @@ mod tests {
             let mut e = Economy::new(p);
             e.policy.vat = 40.;
             e.policy.corporate = 60.;
-            e.policy.ministry_multipliers = [3.; 9];
+            e.policy.ministry_multipliers = [3.; 8];
             for h in 1..=8760 {
                 e.tick(h, 8760.);
             }

@@ -11,6 +11,8 @@ const silhouettes:Record<string,Shape[]>={
   {d:'M8 42h48a8 8 0 0 1 0 16H8a8 8 0 0 1 0-16Z M9 46a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z M21 46a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z M33 46a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z M45 46a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z M55 47a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z'},
   {d:'M9 39l6-9h32l8 9Z M23 27l4-11h14l5 11Z M40 19h22v5H40Z M28 11h9v4h-9Z'}
  ],
+ // Cavalerie : tête de cheval stylisée (unités de reconnaissance rapides).
+ cavalry:[{d:'M16 58h34v-6H23l3-9c7-1 13-6 15-13l6 4 6-3-4-10 2-7-7 1-5-5C29 10 20 19 18 31Z M37 19a2.5 2.5 0 1 0 .1 0Z'}],
  air:[{d:'M32 3c-3 0-5 11-5 21L6 40v7l21-7v12l-9 6v4l14-4 14 4v-4l-9-6V40l21 7v-7L37 24C37 14 35 3 32 3Z'}],
  navy:[{d:'M5 43h54l-9 14H16Z M17 39V29h31l5 10Z M25 25V14h13v11Z M30 5h4v8h-4Z M39 22h19v4H39Z'},{d:'M5 61q7-5 14 0t14 0t14 0t13 0',line:true}],
  missile:[{d:'M5 40h36V30h11l8 11v11h-5a7 7 0 0 0-14 0H22a7 7 0 0 0-14 0H5Z M15 47a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z M48 47a5 5 0 1 0 0 10 5 5 0 0 0 0-10Z M12 31 30 7l7-4-2 8-18 25Z M25 34 43 10l7-4-2 8-18 25Z'}],

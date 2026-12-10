@@ -1,6 +1,6 @@
 //! Guerre terrestre par divisions, zones et armées.
 //! Chaque province est découpée en zones militaires (public/data/zones.json, produit par
-//! scripts/prepare-zones.mjs). Une division (environ 15 000 hommes, infanterie ou blindés) occupe
+//! scripts/prepare-zones.mjs). Une division (environ 10 000 hommes, infanterie ou blindés) occupe
 //! toujours une zone : elle se déplace de zone voisine en zone voisine à travers le territoire de
 //! son pays et attaque une zone ennemie voisine. Le contrôle militaire se tient par zone ; une
 //! province change de mains quand la majorité de ses zones est tenue par un autre pays.
@@ -10,9 +10,32 @@ use std::{collections::{BTreeMap,HashMap,HashSet,VecDeque},sync::{Arc,OnceLock}}
 use serde::{Deserialize,Serialize};
 use crate::{operations::{Operations,Group,Point,distance,equipment},nation::Nation,economy::Economy};
 
-pub const DIVISION_SIZE:f64=15_000.;
+pub const DIVISION_SIZE:f64=10_000.;
+/// Nombre maximal de groupements (toutes armes, tous pays) dans une partie.
+pub const MAX_GROUPS:usize=6144;
 /// Bonus générique du défenseur (retranchement), sans terrain ni fortification.
-const DEFENSE_BONUS:f64=1.25;
+const DEFENSE_BONUS:f64=1.5;
+/// Pertes humaines horaires de base, par camp : l'attaquant, à découvert, saigne bien plus que le défenseur retranché.
+const ATTACK_LOSS_RATE:f64=0.0035;
+const DEFENSE_LOSS_RATE:f64=0.002;
+/// Usure horaire de l'organisation : l'assaut épuise vite, une position tenue s'effondre lentement.
+const ATTACK_SHOCK:f64=0.05;
+const DEFENSE_SHOCK:f64=0.022;
+/// Milice locale : effectif de base par zone, par habitant des villes de la zone, plafond, et puissance par milicien
+/// (armement léger : 0,6 comme les rebelles). Elle cède sous le quart de son effectif initial.
+const MILITIA_BASE:f64=300.;
+const MILITIA_PER_RESIDENT:f64=0.003;
+const MILITIA_MAX:f64=6000.;
+const MILITIA_POWER:f64=0.6;
+fn militia_holds(m:&[f64;2])->bool{m[0]>=50.&&m[0]>=m[1]*0.25}
+/// Part d'une division tuée ou capturée lors d'un repli sous le feu (le matériel lourd perd 1,5 fois plus).
+const RETREAT_LOSS:f64=0.10;
+/// Part de la population de la ville principale tuée par jour de combat dans la province (avant intensité ×0,5 à ×3,
+/// répartie entre ses zones) : 0,05 % par jour, soit quelques milliers de morts pour une grande ville assiégée dix jours.
+const GROUND_CIVILIAN_RATE:f64=0.0005;
+/// Usure horaire des divisions qui avancent ou attaquent en territoire ennemi : environ 3,6 % des hommes par mois
+/// d'offensive continue. Les troupes qui tiennent une zone conquise n'en subissent pas.
+const ADVANCE_ATTRITION:f64=0.00005;
 /// Rapport de force minimal pour qu'une IA lance une attaque contre une zone défendue.
 const AI_ATTACK_RATIO:f64=1.5;
 /// Rapport de forces suffisant pour qu'une armée du joueur en offensive attaque une zone défendue.
@@ -20,7 +43,8 @@ const ARMY_ATTACK_RATIO:f64=1.1;
 /// Organisation minimale d'une division d'armée pour attaquer.
 const ARMY_ATTACK_ORGANIZATION:f64=0.5;
 /// Heures de présence pour prendre une zone vide : jamais défendue, ou après la déroute de ses défenseurs.
-const CAPTURE_UNDEFENDED:f64=12.;
+// Zones d'environ 5 500 km² (environ 75 km de côté) : une demi-journée pour une zone vide.
+const CAPTURE_UNDEFENDED:f64=10.;
 const CAPTURE_ROUTED:f64=4.;
 pub const MAX_ARMIES:usize=24;
 pub const BATTLE_LIMIT:usize=600;
@@ -46,14 +70,24 @@ pub fn atlas_zones()->Arc<Vec<Zone>>{
 #[derive(Clone,Serialize,Deserialize)]
 pub struct Army{pub id:u64,pub country:String,pub name:String,#[serde(default)]pub front:Option<String>,#[serde(default)]pub color:u8,
     /// Offensive : l'armée attaque le pays de sa frontière (en guerre) là où elle a l'avantage.
-    #[serde(default)]pub offensive:bool}
+    #[serde(default)]pub offensive:bool,
+    /// Défense imposée par le joueur : sans elle, une armée sur le front d'un pays en guerre passe d'elle-même à l'offensive.
+    #[serde(default)]pub hold:bool,
+    /// Renfort automatique : les divisions terrestres levées à partir de cet identifiant rejoignent l'armée
+    /// (une seule armée par pays). Avancé après chaque arrivée pour qu'une division ne soit ajoutée qu'une fois.
+    #[serde(default)]pub reinforce_from:Option<u64>}
 
-pub fn is_ground(branch:&str)->bool{branch=="infantry"||branch=="armor"}
-fn speed(branch:&str)->f64{if branch=="armor"{7.}else{5.}}
-fn lerp(a:Point,b:Point,f:f64)->Point{let dx=(b[0]-a[0]+540.).rem_euclid(360.)-180.;[(a[0]+dx*f+540.).rem_euclid(360.)-180.,a[1]+(b[1]-a[1])*f]}
+/// Nom d'une division selon son type : « 3e division blindée », « 1re division de cavalerie »…
+pub fn division_name(branch:&str,ordinal:usize)->String{
+    let rank=if ordinal==1{"1re".to_owned()}else{format!("{ordinal}e")};
+    format!("{rank} division {}",match branch{"armor"=>"blindée","cavalry"=>"de cavalerie",_=>"d’infanterie"})
+}
+pub fn is_ground(branch:&str)->bool{matches!(branch,"infantry"|"armor"|"cavalry")}
+fn speed(branch:&str)->f64{match branch{"cavalry"=>9.,"armor"=>7.,_=>5.}}
+pub(crate) fn lerp(a:Point,b:Point,f:f64)->Point{let dx=(b[0]-a[0]+540.).rem_euclid(360.)-180.;[(a[0]+dx*f+540.).rem_euclid(360.)-180.,a[1]+(b[1]-a[1])*f]}
 /// L'organisation (moral et cohésion) pèse sur la puissance : une division épuisée garde un quart de sa force.
 fn organized(power:f64,organization:f64)->f64{power*(0.25+0.75*organization.clamp(0.,1.))}
-fn alive(g:&Group,hour:u64)->bool{is_ground(&g.branch)&&g.status!="destroyed"&&g.ready_hour<=hour}
+fn alive(g:&Group,hour:u64)->bool{is_ground(&g.branch)&&g.status!="destroyed"&&g.status!="at_sea"&&g.ready_hour<=hour}
 
 /// Contrôleur actuel de chaque zone.
 pub type Controllers=HashMap<u32,String>;
@@ -67,13 +101,14 @@ impl Operations {
         let mut by=HashMap::<u32,Vec<u32>>::new();
         for z in self.zones.iter(){by.entry(z.province).or_default().push(z.id);}
         self.province_zones=by;
+        self.compute_coast();
     }
     fn zone(&self,id:u32)->Option<&Zone>{self.zone_index.get(&id).map(|&i|&self.zones[i])}
     pub(crate) fn anchor(&self,zone:u32)->Option<Point>{self.zone(zone).map(|z|z.center)}
     pub(crate) fn neighbors(&self,zone:u32)->&[u32]{self.zone(zone).map(|z|z.neighbors.as_slice()).unwrap_or(&[])}
     pub(crate) fn adjacent(&self,a:u32,b:u32)->bool{self.neighbors(a).contains(&b)}
     pub(crate) fn province_of(&self,zone:u32)->u32{self.zone(zone).map(|z|z.province).unwrap_or(0)}
-    fn zone_name(&self,zone:u32)->String{self.zone(zone).map(|z|z.name.clone()).unwrap_or_else(||format!("Zone #{zone}"))}
+    pub(crate) fn zone_name(&self,zone:u32)->String{self.zone(zone).map(|z|z.name.clone()).unwrap_or_else(||format!("Zone #{zone}"))}
     /// Zone principale d'une province : celle dont le centre est le plus proche de l'ancre de la province.
     pub(crate) fn main_zone(&self,province:u32)->Option<u32>{
         let list=self.province_zones.get(&province)?;
@@ -85,7 +120,7 @@ impl Operations {
         self.province_zones.get(&province)?.iter().copied().min_by(|a,b|{let d=|z:u32|self.anchor(z).map(|q|distance(p,q)).unwrap_or(f64::MAX);d(*a).total_cmp(&d(*b)).then(a.cmp(b))})
     }
     /// Place une division dans une zone (et donc dans sa province).
-    fn place(&mut self,index:usize,zone:u32){
+    pub(crate) fn place(&mut self,index:usize,zone:u32){
         let (province,anchor)=(self.province_of(zone),self.anchor(zone));
         let g=&mut self.groups[index];g.zone_id=zone;g.region_id=province;if let Some(p)=anchor{g.position=p;}
     }
@@ -185,14 +220,38 @@ impl Operations {
         if g.status!="destroyed"&&g.status!="training"{g.status="ready".into();}
     }
 
+    /// Capitale d'un pays (position, province) : la capitale nationale si le pays la tient encore,
+    /// sinon sa plus grande ville non occupée. Les divisions recrutées s'y forment.
+    pub(crate) fn capital(&self,n:&Nation,code:&str)->Option<(Point,u32)>{
+        let held=|region:u32|n.controls.iter().find(|c|c.region_id==region).is_none_or(|c|c.owner==code);
+        let official=self.atlas_cities["features"].as_array().into_iter().flatten()
+            .find(|f|f["properties"]["ADM0_A3"].as_str()==Some(code)&&f["properties"]["FEATURECLA"].as_str()==Some("Admin-0 capital"));
+        if let Some(f)=official{
+            let region=f["properties"]["REGION_ID"].as_u64().unwrap_or(0) as u32;
+            if let (Some(x),Some(y))=(f["geometry"]["coordinates"][0].as_f64(),f["geometry"]["coordinates"][1].as_f64()){if region==0||held(region){return Some(([x,y],region));}}
+        }
+        self.cities.iter().filter(|c|c.country==code&&c.controlled_by.is_none()&&held(c.region_id)).max_by(|a,b|a.population.total_cmp(&b.population)).map(|c|(c.position,c.region_id))
+    }
+
+    /// Capitale nationale tombée : la province de la capitale officielle n'est plus tenue par le pays.
+    pub(crate) fn capital_lost(&self,n:&Nation,code:&str)->bool{
+        self.atlas_cities["features"].as_array().into_iter().flatten()
+            .find(|f|f["properties"]["ADM0_A3"].as_str()==Some(code)&&f["properties"]["FEATURECLA"].as_str()==Some("Admin-0 capital"))
+            .and_then(|f|f["properties"]["REGION_ID"].as_u64()).filter(|r|*r>0)
+            .is_some_and(|r|n.controls.iter().find(|c|c.region_id==r as u32).is_some_and(|c|c.owner!=code))
+    }
+
     /// Place les nouvelles divisions dans une zone, puis (une fois par jour) découpe les formations trop grandes
-    /// et fusionne les petits restes, afin de garder des divisions d'environ 15 000 hommes.
+    /// et fusionne les petits restes, afin de garder des divisions d'environ 10 000 hommes.
     pub(crate) fn organize_divisions(&mut self,n:&Nation,hour:u64){
         for i in 0..self.groups.len(){
             let g=&self.groups[i];
             if !is_ground(&g.branch)||g.status=="destroyed"||self.zone_index.contains_key(&g.zone_id){continue;}
-            let province=self.bases.iter().find(|b|b.id==g.base_id).map(|b|b.region_id).filter(|r|self.province_zones.contains_key(r)).or(Some(g.region_id).filter(|r|self.province_zones.contains_key(r)));
-            let zone=province.and_then(|p|self.main_zone(p)).or_else(||self.zones.iter().min_by(|a,b|distance(a.center,g.position).total_cmp(&distance(b.center,g.position))).map(|z|z.id));
+            // Province où la division a été formée (capitale pour un recrutement), à défaut celle de sa base ;
+            // dans cette province, la zone la plus proche de son point de formation.
+            let province=Some(g.region_id).filter(|r|self.province_zones.contains_key(r)).or(self.bases.iter().find(|b|b.id==g.base_id).map(|b|b.region_id).filter(|r|self.province_zones.contains_key(r)));
+            let nearest=|list:&[u32]|list.iter().copied().min_by(|a,b|{let d=|z:u32|self.anchor(z).map(|p|distance(p,g.position)).unwrap_or(f64::MAX);d(*a).total_cmp(&d(*b)).then(a.cmp(b))});
+            let zone=province.and_then(|p|self.province_zones.get(&p).and_then(|list|nearest(list))).or_else(||self.zones.iter().min_by(|a,b|distance(a.center,g.position).total_cmp(&distance(b.center,g.position))).map(|z|z.id));
             let Some(zone)=zone else{continue;};
             self.place(i,zone);let g=&mut self.groups[i];g.route.clear();g.progress=0.;
         }
@@ -205,13 +264,13 @@ impl Operations {
         let mut i=0;
         while i<self.groups.len(){
             let g=&self.groups[i];
-            if !is_ground(&g.branch)||g.status=="destroyed"||g.personnel<=DIVISION_SIZE*1.15||busy.contains(&g.id){i+=1;continue;}
+            if !is_ground(&g.branch)||g.status=="destroyed"||g.status=="at_sea"||g.personnel<=DIVISION_SIZE*1.15||busy.contains(&g.id){i+=1;continue;}
             let parts=(g.personnel/DIVISION_SIZE).round().max(2.) as usize;
-            if self.groups.len()+parts-1>4096{i+=1;continue;}
+            if self.groups.len()+parts-1>MAX_GROUPS{i+=1;continue;}
             let original=self.groups[i].clone();let fraction=1./parts as f64;
             {let g=&mut self.groups[i];g.personnel*=fraction;g.nominal*=fraction;g.equipment*=fraction;}
             for _ in 1..parts{
-                let mut unit=original.clone();unit.id=self.id();unit.name=format!("{}e division ({})",unit.id,crate::operations::branch_label(&unit.branch));
+                let mut unit=original.clone();unit.id=self.id();let ordinal=self.groups.iter().filter(|v|v.country==unit.country&&v.branch==unit.branch).count()+1;unit.name=division_name(&unit.branch,ordinal);
                 unit.personnel=original.personnel*fraction;unit.nominal=original.nominal*fraction;unit.equipment=original.equipment*fraction;
                 unit.route.clear();unit.attack_zone=None;unit.progress=0.;unit.destination=None;unit.destination_region=None;unit.destination_zone=None;unit.attack_target=None;unit.ai_plan=None;unit.movement_history.clear();
                 unit.automatic=unit.army.is_none();
@@ -222,7 +281,7 @@ impl Operations {
         }
         // Fusion : un petit reste au repos rejoint une division incomplète du même pays, du même type et de la même armée,
         // de préférence dans la même zone.
-        let idle=|g:&Group|is_ground(&g.branch)&&g.status!="destroyed"&&g.ready_hour<=hour&&g.route.is_empty()&&g.attack_zone.is_none()&&!busy.contains(&g.id);
+        let idle=|g:&Group|is_ground(&g.branch)&&g.status!="destroyed"&&g.status!="at_sea"&&g.ready_hour<=hour&&g.route.is_empty()&&g.attack_zone.is_none()&&!busy.contains(&g.id);
         let mut small:Vec<usize>=self.groups.iter().enumerate().filter(|(_,g)|idle(g)&&g.personnel>0.&&g.personnel<5_000.).map(|(i,_)|i).collect();
         small.sort_by(|a,b|self.groups[*a].personnel.total_cmp(&self.groups[*b].personnel));
         let mut absorbed=HashMap::<u64,u64>::new();
@@ -243,6 +302,8 @@ impl Operations {
     pub(crate) fn advance_division(&mut self,control:&Controllers,index:usize,hour:u64){
         let g=&self.groups[index];
         if g.status=="destroyed"||g.ready_hour>hour{return;}
+        // En mer ou à l'assaut d'une plage : le débarquement conduit la division.
+        if g.status=="at_sea"||self.landing_phase(g.id)==Some("assault"){return;}
         let ordered=!g.route.is_empty()||g.attack_zone.is_some();
         // But de la division : sa zone de destination, ou la zone principale d'une province fixée par un autre système.
         let goal=match (g.destination_region,g.destination_zone){
@@ -298,7 +359,7 @@ impl Operations {
         for (i,g) in self.groups.iter().enumerate(){
             if !alive(g,hour)||!g.route.is_empty(){continue;}
             let Some(t)=g.attack_zone else{continue;};
-            let valid=self.adjacent(g.zone_id,t)&&control.get(&t).is_some_and(|owner|self.fighting(&g.country,owner))&&g.personnel>=1.;
+            let valid=(self.adjacent(g.zone_id,t)||self.beach_assault(g.id,t))&&control.get(&t).is_some_and(|owner|self.fighting(&g.country,owner))&&g.personnel>=1.;
             if valid{targets.entry(t).or_default().push(i);}else{invalid.push(i);}
         }
         for i in invalid{self.clear_division_order(i);}
@@ -316,26 +377,32 @@ impl Operations {
             let anchor=self.anchor(t).unwrap_or(self.groups[attackers[0]].position);
             let province=self.province_of(t);
             let name=self.zone_name(t);
+            // Milice locale : sur son propre sol, chaque zone attaquée se défend aussi avec ses habitants armés.
+            let home=owner==self.legal_owner(n,province);
+            if home&&!self.militia.contains_key(&t){let s=self.militia_strength(province);self.militia.insert(t,[s,s]);}
+            let militia=if home{self.militia.get(&t).filter(|m|militia_holds(m)).map(|m|m[0]).unwrap_or(0.)}else{0.};
             // Bataille enregistrée pour les rapports et la carte.
             let battle=match self.battles.iter().position(|b|b.status=="active"&&b.campaign==cid&&b.attacker==attacker&&b.zone_id==t){Some(i)=>i,None=>{
                 if self.battles.len()>=BATTLE_LIMIT{if let Some(i)=self.battles.iter().position(|b|b.status!="active"){self.battles.remove(i);}else{continue;}}
                 let city=self.cities.iter().filter(|c|c.region_id==province).max_by(|a,b|a.population.total_cmp(&b.population)).map(|c|c.id).unwrap_or(0);
-                let id=self.id();self.battles.push(crate::city_battles::Battle{id,campaign:cid,city,region_id:province,zone_id:t,name:name.clone(),position:anchor,attacker:attacker.clone(),defender:owner.clone(),started_hour:hour,updated_hour:hour,ended_hour:None,status:"active".into(),attackers:0.,defenders:0.,losses_a:0.,losses_b:0.,civilians:0.,siege_hours:0.,pressure_ratio:0.,capture_hours:None});
+                let id=self.id();self.battles.push(crate::city_battles::Battle{id,campaign:cid,city,region_id:province,zone_id:t,name:name.clone(),position:anchor,attacker:attacker.clone(),defender:owner.clone(),started_hour:hour,updated_hour:hour,ended_hour:None,status:"active".into(),attackers:0.,defenders:0.,losses_a:0.,losses_b:0.,civilians:0.,siege_hours:0.,pressure_ratio:0.,capture_hours:None,defense:1.});
                 self.mark_first_action(cid,anchor);
                 self.battles.len()-1
             }};
             let people=|list:&[usize],ops:&Operations|list.iter().map(|&i|ops.groups[i].personnel).sum::<f64>();
             let power=|list:&[usize],ops:&Operations,n:&Nation,e:&Economy|list.iter().map(|&i|organized(ops.battle_power(&ops.groups[i],n,e),ops.groups[i].organization)).sum::<f64>();
-            let a_people=people(&attackers,self);let d_people=people(&defenders,self);
-            let pa=power(&attackers,self,&*n,&*e).max(1.);let pd=power(&defenders,self,&*n,&*e)*DEFENSE_BONUS;
+            let a_people=people(&attackers,self);let d_people=people(&defenders,self)+militia;
+            // Assaut depuis la mer : une partie de la puissance se perd sur la plage.
+            let beach=attackers.iter().filter(|&&i|self.beach_assault(self.groups[i].id,t)).map(|&i|organized(self.battle_power(&self.groups[i],n,e),self.groups[i].organization)).sum::<f64>();
+            let pa=(power(&attackers,self,&*n,&*e)-beach*(1.-crate::landings::BEACH_FACTOR)).max(1.);let pd=(power(&defenders,self,&*n,&*e)+militia*MILITIA_POWER)*DEFENSE_BONUS;
             engaged.extend(attackers.iter().copied());engaged.extend(defenders.iter().copied());
             {let b=&mut self.battles[battle];b.attackers=a_people;b.defenders=d_people;b.updated_hour=hour;b.pressure_ratio=pa/pd.max(1.);}
-            if !defenders.is_empty(){
+            if !defenders.is_empty()||militia>0.{
                 let pd=pd.max(1.);let total=pa+pd;
-                let attack_loss=(a_people*0.002*pd/total*(pd/pa).sqrt().clamp(0.5,3.)).min(a_people);
-                let defense_loss=(d_people*0.002*pa/total*(pa/pd).sqrt().clamp(0.5,3.)).min(d_people);
-                let attack_shock=0.035*pd/total*(pd/pa).sqrt().clamp(0.5,2.);
-                let defense_shock=0.045*pa/total*(pa/pd).sqrt().clamp(0.5,2.);
+                let attack_loss=(a_people*ATTACK_LOSS_RATE*pd/total*(pd/pa).sqrt().clamp(0.7,3.)).min(a_people);
+                let defense_loss=(d_people*DEFENSE_LOSS_RATE*pa/total*(pa/pd).sqrt().clamp(0.5,3.)).min(d_people);
+                let attack_shock=ATTACK_SHOCK*pd/total*(pd/pa).sqrt().clamp(0.5,2.);
+                let defense_shock=DEFENSE_SHOCK*pa/total*(pa/pd).sqrt().clamp(0.5,1.6);
                 let mut losses=HashMap::<String,f64>::new();
                 for (list,loss,shock,side_people) in [(&attackers,attack_loss,attack_shock,a_people),(&defenders,defense_loss,defense_shock,d_people)]{
                     for &i in list.iter(){
@@ -347,20 +414,37 @@ impl Operations {
                         *losses.entry(country.clone()).or_default()+=share;self.material_loss(cid,&country,&branch,material);
                     }
                 }
+                // Part des pertes défensives subie par la milice.
+                if militia>0.{let dead=(defense_loss*militia/d_people.max(1.)).min(militia);if let Some(m)=self.militia.get_mut(&t){m[0]=(m[0]-dead).max(0.);}*losses.entry(owner.clone()).or_default()+=dead;}
                 for (country,dead) in losses{self.casualties(n,e,&country,dead,false);if let Some(c)=self.campaigns.iter_mut().find(|c|c.id==cid){if c.a==country{c.losses_a+=dead;}else if c.b==country{c.losses_b+=dead;}}}
                 {let b=&mut self.battles[battle];b.losses_a+=attack_loss;b.losses_b+=defense_loss;}
+                // Tenue de la défense : organisation au-dessus du seuil de repli (0,1), milice au-dessus de sa rupture (25 %).
+                {
+                    let mut weight=0.;let mut held=0.;
+                    for &i in &defenders{let g=&self.groups[i];weight+=g.personnel;held+=g.personnel*((g.organization-0.1)/0.9).clamp(0.,1.);}
+                    if let Some(m)=self.militia.get(&t).filter(|_|militia>0.){weight+=m[0];held+=m[0]*((m[0]/m[1].max(1.)-0.25)/0.75).clamp(0.,1.);}
+                    self.battles[battle].defense=if weight>0.{held/weight}else{0.};
+                }
                 // Combats dans une province peuplée : pertes civiles limitées à sa ville principale, réparties entre ses zones.
                 let zones=self.province_zones.get(&province).map(Vec::len).unwrap_or(1).max(1) as f64;
                 let intensity=((a_people+d_people)/30_000.).sqrt().clamp(0.5,3.);
                 let available=if owner==e.profile.code{n.demography.population-self.personnel(&owner)-n.military.reserves-1.}else{n.relations.iter().find(|r|r.code==owner).map(|r|r.population-self.personnel(&r.code)-1.).unwrap_or(0.)};
-                let dead=if let Some(city)=self.cities.iter_mut().filter(|c|c.region_id==province).max_by(|a,b|a.population.total_cmp(&b.population)){let dead=(city.population*0.004*intensity/24./zones).min(available.max(0.)).min(city.population);city.population-=dead;city.damage=(city.damage+0.3*intensity/24./zones).min(100.);dead}else{0.};
+                let dead=if let Some(city)=self.cities.iter_mut().filter(|c|c.region_id==province).max_by(|a,b|a.population.total_cmp(&b.population)){let dead=(city.population*GROUND_CIVILIAN_RATE*intensity/24./zones).min(available.max(0.)).min(city.population);city.population-=dead;city.damage=(city.damage+0.3*intensity/24./zones).min(100.);dead}else{0.};
                 if dead>0.{self.casualties(n,e,&owner,dead,true);self.battles[battle].civilians+=dead;if let Some(c)=self.campaigns.iter_mut().find(|c|c.id==cid){c.civilians+=dead;if c.a==owner{c.war_data.civilians_a+=dead;}else{c.war_data.civilians_b+=dead;}}}
                 // Défenseurs épuisés : repli vers une zone amie voisine, ou reddition s'ils sont encerclés.
                 for &i in &defenders{
                     let g=self.groups[i].clone();if g.organization>=0.1&&g.personnel>=1.{continue;}
                     let retreat=self.neighbors(t).iter().copied().filter(|z|control.get(z).is_some_and(|c|*c==g.country)&&!taken.contains(z)).max_by_key(|z|(self.groups.iter().filter(|v|v.country==g.country&&v.zone_id==*z&&v.status!="destroyed").count(),std::cmp::Reverse(*z)));
                     match retreat{
-                        Some(z)=>{self.place(i,z);let v=&mut self.groups[i];v.route.clear();v.attack_zone=None;v.progress=0.;v.destination=None;v.destination_region=None;v.destination_zone=None;v.status="recovering".into();}
+                        Some(z)=>{
+                            // Repli sous le feu : une partie de la division est tuée ou capturée, son matériel lourd abandonné.
+                            let lost=g.personnel*RETREAT_LOSS;
+                            {let v=&mut self.groups[i];v.personnel-=lost;v.equipment*=1.-RETREAT_LOSS*1.5;}
+                            self.material_loss(cid,&g.country,&g.branch,g.equipment*RETREAT_LOSS*1.5);
+                            self.casualties(n,e,&g.country,lost,false);
+                            if let Some(c)=self.campaigns.iter_mut().find(|c|c.id==cid){if c.a==g.country{c.losses_a+=lost;}else if c.b==g.country{c.losses_b+=lost;}}
+                            {let b=&mut self.battles[battle];b.losses_b+=lost;}
+                            self.place(i,z);let v=&mut self.groups[i];v.route.clear();v.attack_zone=None;v.progress=0.;v.destination=None;v.destination_region=None;v.destination_zone=None;v.status="recovering".into();}
                         None=>{self.material_loss(cid,&g.country,&g.branch,g.equipment);
                             if let Some(c)=self.campaigns.iter_mut().find(|c|c.id==cid){if c.a==g.country{c.losses_a+=g.personnel;}else if c.b==g.country{c.losses_b+=g.personnel;}}
                             let v=&mut self.groups[i];v.personnel=0.;v.equipment=0.;v.status="destroyed".into();v.route.clear();v.attack_zone=None;v.destination=None;v.destination_region=None;v.destination_zone=None;
@@ -371,7 +455,8 @@ impl Operations {
                 for &i in &attackers{if self.groups[i].organization<0.15||self.groups[i].personnel<1.{self.clear_division_order(i);if self.groups[i].personnel<1.{self.groups[i].status="destroyed".into();}else{self.groups[i].status="recovering".into();}}}
             }
             for &i in defenders.iter().chain(attackers.iter()){if self.groups[i].personnel<1.&&self.groups[i].status!="destroyed"{let g=&mut self.groups[i];g.status="destroyed".into();g.equipment=0.;g.route.clear();g.attack_zone=None;g.destination=None;g.destination_region=None;g.destination_zone=None;}}
-            let holding=self.groups.iter().any(|g|alive(g,hour)&&g.zone_id==t&&g.personnel>=1.&&attacker_countries.iter().any(|a|self.fighting(a,&g.country)));
+            let holding=self.groups.iter().any(|g|alive(g,hour)&&g.zone_id==t&&g.personnel>=1.&&attacker_countries.iter().any(|a|self.fighting(a,&g.country)))
+                ||(home&&self.militia.get(&t).is_some_and(militia_holds));
             let pressing:Vec<usize>=attackers.iter().copied().filter(|&i|self.groups[i].status!="destroyed"&&self.groups[i].attack_zone==Some(t)).collect();
             if pressing.is_empty(){let b=&mut self.battles[battle];b.status="withdrawn".into();b.ended_hour=Some(hour);b.capture_hours=None;continue;}
             if holding{let b=&mut self.battles[battle];b.siege_hours=0.;b.capture_hours=None;continue;}
@@ -382,6 +467,7 @@ impl Operations {
             let legal=self.legal_owner(n,province);
             let winner=if legal==attacker||!self.fighting(&attacker,&legal){legal.clone()}else{attacker.clone()};
             let flipped=self.capture_zone(n,cid,t,&winner,hour);
+            self.militia.remove(&t);
             for &i in &pressing{self.place(i,t);let v=&mut self.groups[i];v.route.clear();v.attack_zone=None;v.progress=0.;v.destination=None;v.destination_region=None;v.destination_zone=None;v.status="ready".into();v.stationed_since=Some(hour);}
             taken.insert(t);
             {let b=&mut self.battles[battle];b.status="captured".into();b.ended_hour=Some(hour);}
@@ -392,7 +478,39 @@ impl Operations {
         }
         // Les batailles dont plus personne n'attaque la zone sont closes.
         for b in self.battles.iter_mut().filter(|b|b.status=="active"&&b.updated_hour<hour){b.status="withdrawn".into();b.ended_hour=Some(hour);}
+        // Milices hors combat : elles se reconstituent (pleines en deux mois environ) ; celles des zones perdues disparaissent.
+        let fought:HashSet<u32>=self.battles.iter().filter(|b|b.status=="active"&&b.updated_hour==hour).map(|b|b.zone_id).collect();
+        let lost:Vec<u32>=self.militia.keys().copied().filter(|z|control.get(z).is_none_or(|c|*c!=self.legal_owner(n,self.province_of(*z)))).collect();
+        for z in lost{self.militia.remove(&z);}
+        for (z,m) in self.militia.iter_mut(){if !fought.contains(z){m[0]=(m[0]+m[1]*0.0007).min(m[1]);}}
         engaged
+    }
+
+    /// Effectif de la milice d'une zone : quelques centaines d'hommes à la campagne, jusqu'à 6 000 dans une grande ville.
+    fn militia_strength(&self,province:u32)->f64{
+        let urban=self.cities.iter().filter(|c|c.region_id==province).map(|c|c.population).sum::<f64>();
+        let zones=self.province_zones.get(&province).map(Vec::len).unwrap_or(1).max(1) as f64;
+        (MILITIA_BASE+urban/zones*MILITIA_PER_RESIDENT).min(MILITIA_MAX)
+    }
+
+    /// Usure de l'avance : chaque heure, les divisions qui avancent ou attaquent en territoire ennemi
+    /// (ravitaillement étiré, embuscades) perdent une petite part de leurs hommes, comptée dans les pertes de la guerre.
+    pub(crate) fn advance_attrition(&mut self,n:&mut Nation,e:&mut Economy,hour:u64){
+        let mut losses=HashMap::<(u64,String),f64>::new();
+        for i in 0..self.groups.len(){
+            let g=&self.groups[i];if !alive(g,hour)||g.zone_id==0||(g.route.is_empty()&&g.attack_zone.is_none()){continue;}
+            let legal=self.legal_owner(n,self.province_of(g.zone_id));
+            if legal==g.country||!self.fighting(&g.country,&legal){continue;}
+            let Some(cid)=self.campaigns.iter().find(|c|c.active&&((c.a==g.country&&c.b==legal)||(c.b==g.country&&c.a==legal))).map(|c|c.id)else{continue;};
+            let dead=g.personnel*ADVANCE_ATTRITION;
+            let country=g.country.clone();
+            let g=&mut self.groups[i];g.personnel-=dead;g.equipment*=1.-ADVANCE_ATTRITION;
+            *losses.entry((cid,country)).or_default()+=dead;
+        }
+        for ((cid,country),dead) in losses{
+            self.casualties(n,e,&country,dead,false);
+            if let Some(c)=self.campaigns.iter_mut().find(|c|c.id==cid){if c.a==country{c.losses_a+=dead;}else if c.b==country{c.losses_b+=dead;}}
+        }
     }
 
     /// Récupération de l'organisation hors combat : complète en deux jours au repos, plus lente en marche.
@@ -419,7 +537,7 @@ impl Operations {
     }
 
     /// Puissance terrestre utilisable de chaque division (0 pour les autres forces).
-    fn ground_power(&self,n:&Nation,e:&Economy,hour:u64)->Vec<f64>{
+    pub(crate) fn ground_power(&self,n:&Nation,e:&Economy,hour:u64)->Vec<f64>{
         self.groups.iter().map(|g|if alive(g,hour){organized(self.battle_power(g,n,e),g.organization)}else{0.}).collect()
     }
 
@@ -482,6 +600,76 @@ impl Operations {
         }
     }
 
+    /// Armées des pays IA, toutes les six heures : une armée par ennemi touché par la terre, affectée à sa frontière.
+    /// Les divisions se partagent entre les fronts selon leur longueur et les divisions ennemies qui les bordent ;
+    /// un quart reste en réserve (IA des fronts). À la paix, ou sans frontière commune, l'armée est dissoute.
+    /// Une fois affectées, les armées IA suivent les mêmes règles que celles du joueur (`army_ai`) : offensive en guerre.
+    pub(crate) fn ai_armies(&mut self,n:&Nation,e:&Economy,control:&Controllers,player:&str,hour:u64){
+        if hour%6!=0{return;}
+        let mut enemies=BTreeMap::<String,Vec<String>>::new();
+        for c in self.campaigns.iter().filter(|c|c.active){enemies.entry(c.a.clone()).or_default().push(c.b.clone());enemies.entry(c.b.clone()).or_default().push(c.a.clone());}
+        for list in enemies.values_mut(){list.sort();list.dedup();}
+        // Fronts terrestres de chaque pays IA en guerre.
+        let fronts:BTreeMap<String,Vec<(String,Vec<u32>)>>=enemies.iter().filter(|(c,_)|c.as_str()!=player)
+            .map(|(c,foes)|(c.clone(),foes.iter().map(|f|(f.clone(),self.border_zones(control,c,f))).filter(|(_,z)|!z.is_empty()).collect::<Vec<_>>())).collect();
+        // Armées IA sans front actif : dissoutes, leurs divisions reviennent à l'IA des fronts.
+        let ended:HashSet<u64>=self.armies.iter().filter(|a|a.country!=player&&!a.front.as_ref().is_some_and(|f|fronts.get(&a.country).is_some_and(|list|list.iter().any(|(foe,_)|foe==f)))).map(|a|a.id).collect();
+        if !ended.is_empty(){
+            for g in self.groups.iter_mut().filter(|g|g.army.is_some_and(|id|ended.contains(&id))){g.army=None;g.automatic=true;}
+            self.armies.retain(|a|!ended.contains(&a.id));
+        }
+        if fronts.is_empty(){return;}
+        let power=self.ground_power(n,e,hour);
+        for (country,list) in fronts{
+            if list.is_empty(){continue;}
+            let own_armies:HashSet<u64>=self.armies.iter().filter(|a|a.country==country).map(|a|a.id).collect();
+            let pool:Vec<usize>=self.groups.iter().enumerate().filter(|(i,g)|g.country==country&&power[*i]>0.&&g.personnel>=500.&&match g.army{Some(id)=>own_armies.contains(&id),None=>g.automatic}).map(|(i,_)|i).collect();
+            if pool.is_empty(){continue;}
+            // Poids d'un front : nombre de zones à tenir, plus deux par division ennemie qui le borde.
+            let weights:Vec<f64>=list.iter().map(|(foe,zones)|{
+                let facing:HashSet<u32>=zones.iter().flat_map(|z|self.neighbors(*z).iter().copied()).filter(|t|control.get(t).is_some_and(|c|c==foe)).collect();
+                let near=self.groups.iter().enumerate().filter(|(i,g)|&g.country==foe&&power[*i]>0.&&facing.contains(&g.zone_id)).count();
+                zones.len() as f64+2.*near as f64
+            }).collect();
+            // Pays envahi (5 % du territoire occupé ou plus) : plus de réserve, toutes les divisions vont au front.
+            let invaded=self.territorial_impacts.iter().find(|v|v.country==country).is_some_and(|v|v.occupation>=0.05);
+            let reserve=if !invaded&&pool.len()>list.len()*2{pool.len()/4}else{0};
+            let engaged=pool.len()-reserve;let total=weights.iter().sum::<f64>().max(1e-9);
+            let mut targets:Vec<usize>=weights.iter().map(|w|((engaged as f64*w/total).round() as usize).max(1)).collect();
+            // L'arrondi ne doit pas dépasser les divisions engagées : on retire aux fronts les plus dotés.
+            while targets.iter().sum::<usize>()>engaged.max(1){let Some(k)=(0..targets.len()).filter(|&k|targets[k]>1).max_by_key(|&k|targets[k])else{break;};targets[k]-=1;}
+            // Une armée par front ; création si besoin.
+            let mut ids=vec![];
+            for (foe,_) in &list{
+                if let Some(a)=self.armies.iter().find(|a|a.country==country&&a.front.as_deref()==Some(foe.as_str())){ids.push(Some(a.id));continue;}
+                if self.armies.iter().filter(|a|a.country==country).count()>=MAX_ARMIES{ids.push(None);continue;}
+                let ordinal=(1..).find(|k|!self.armies.iter().any(|a|a.country==country&&a.name==format!("{}{} Armée",k,if *k==1{"re"}else{"e"}))).unwrap_or(1);
+                let id=self.id();let color=(self.armies.iter().filter(|a|a.country==country).count()%8) as u8;
+                self.armies.push(Army{id,country:country.clone(),name:format!("{}{} Armée",ordinal,if ordinal==1{"re"}else{"e"}),front:Some(foe.clone()),color,offensive:false,hold:false,reinforce_from:None});
+                ids.push(Some(id));
+            }
+            // Excédents rendus à la réserve : les divisions les plus éloignées de leur front d'abord.
+            let center=|zones:&[u32]|->Point{let pts:Vec<Point>=zones.iter().filter_map(|z|self.anchor(*z)).collect();let k=pts.len().max(1) as f64;[pts.iter().map(|p|p[0]).sum::<f64>()/k,pts.iter().map(|p|p[1]).sum::<f64>()/k]};
+            let centers:Vec<Point>=list.iter().map(|(_,z)|center(z)).collect();
+            for (k,id) in ids.iter().enumerate(){
+                let Some(id)=*id else{continue;};
+                let mut members:Vec<usize>=pool.iter().copied().filter(|&i|self.groups[i].army==Some(id)).collect();
+                if members.len()<=targets[k]{continue;}
+                members.sort_by(|a,b|distance(self.groups[*b].position,centers[k]).total_cmp(&distance(self.groups[*a].position,centers[k])).then(a.cmp(b)));
+                for &i in members.iter().take(members.len()-targets[k]){let g=&mut self.groups[i];g.army=None;g.automatic=true;}
+            }
+            // Fronts en manque : les divisions libres les plus proches les rejoignent.
+            for (k,id) in ids.iter().enumerate(){
+                let Some(id)=*id else{continue;};
+                let have=pool.iter().filter(|&&i|self.groups[i].army==Some(id)).count();
+                if have>=targets[k]{continue;}
+                let mut free:Vec<usize>=pool.iter().copied().filter(|&i|{let g=&self.groups[i];g.army.is_none()&&g.attack_zone.is_none()}).collect();
+                free.sort_by(|a,b|distance(self.groups[*a].position,centers[k]).total_cmp(&distance(self.groups[*b].position,centers[k])).then(a.cmp(b)));
+                for &i in free.iter().take(targets[k]-have){self.groups[i].army=Some(id);}
+            }
+        }
+    }
+
     // ---- Armées ------------------------------------------------------------------------
     /// Zones d'un pays qui touchent une zone contrôlée par `other` : la frontière tenue par une armée.
     pub(crate) fn border_zones(&self,control:&Controllers,country:&str,other:&str)->Vec<u32>{
@@ -489,19 +677,22 @@ impl Operations {
         list.sort_unstable();list
     }
 
-    /// Armées affectées à une frontière, toutes les six heures (ou tout de suite pour l'armée `only`) :
+    /// Armées affectées à une frontière, toutes les trois heures (ou tout de suite pour l'armée `only`) :
     /// leurs divisions se répartissent le long de la frontière, davantage là où l'adversaire est le plus fort.
     /// En défense, elles n'attaquent pas d'elles-mêmes ; en offensive, elles prennent les zones vides d'en face
     /// et attaquent les zones défendues où elles ont l'avantage. Renvoie les divisions, zones tenues et attaques lancées.
     pub(crate) fn army_ai(&mut self,n:&Nation,e:&Economy,control:&Controllers,hour:u64,only:Option<u64>)->(usize,usize,usize){
-        if only.is_none()&&hour%6!=0{return (0,0,0);}
-        let armies:Vec<(u64,String,String,bool)>=self.armies.iter().filter(|a|only.is_none_or(|id|a.id==id)).filter_map(|a|a.front.clone().map(|f|(a.id,a.country.clone(),f,a.offensive))).collect();
+        if only.is_none(){self.reinforce_armies();}
+        if only.is_none()&&hour%3!=0{return (0,0,0);}
+        let armies:Vec<(u64,String,String,bool)>=self.armies.iter().filter(|a|only.is_none_or(|id|a.id==id)).filter_map(|a|a.front.clone().map(|f|(a.id,a.country.clone(),f,!a.hold))).collect();
         if armies.is_empty(){return (0,0,0);}
         let power=self.ground_power(n,e,hour);
         let mut result=(0,0,0);
         for (army,country,other,offensive) in armies{
-            // La paix met fin à l'offensive : l'armée continue de tenir la frontière.
-            let offensive=offensive&&{let war=self.fighting(&country,&other);if !war{if let Some(a)=self.armies.iter_mut().find(|a|a.id==army){a.offensive=false;}}war};
+            // En guerre, l'armée attaque d'elle-même (sauf défense imposée) et suit le front qui avance ;
+            // en paix, elle tient la frontière.
+            let offensive=offensive&&self.fighting(&country,&other);
+            if let Some(a)=self.armies.iter_mut().find(|a|a.id==army){a.offensive=offensive;}
             let front=self.border_zones(control,&country,&other);
             let members:Vec<usize>=self.groups.iter().enumerate().filter(|(i,g)|g.army==Some(army)&&g.country==country&&power[*i]>0.&&g.personnel>=500.).map(|(i,_)|i).collect();
             if front.is_empty()||members.is_empty(){continue;}
@@ -569,16 +760,16 @@ impl Operations {
         result
     }
 
-    /// Divisions de départ d'un pays : environ 15 000 hommes chacune, réparties d'abord dans les zones frontalières.
+    /// Divisions de départ d'un pays : environ 10 000 hommes chacune, réparties d'abord dans les zones frontalières.
     pub(crate) fn starting_divisions(&mut self,code:&str,branch:&str,people:f64,sites:&[u32],bases:&[u64],hour:u64){
         if sites.is_empty()||bases.is_empty(){return;}
         let minimum=if branch=="infantry"{1_000.}else{5_000.};if people<minimum{return;}
-        let count=((people/DIVISION_SIZE).round() as usize).clamp(1,300);let each=people/count as f64;
+        let count=((people/DIVISION_SIZE).round() as usize).clamp(1,450);let each=people/count as f64;
         for slot in 0..count{
-            if self.groups.len()>=4000{return;}
+            if self.groups.len()>=MAX_GROUPS-96{return;}
             let zone=sites[slot%sites.len()];let Some(position)=self.anchor(zone)else{continue;};
             let id=self.id();let province=self.province_of(zone);
-            self.groups.push(Group{id,country:code.into(),name:format!("{}e division ({})",slot+1,crate::operations::branch_label(branch)),branch:branch.into(),personnel:each,nominal:each,equipment:equipment(branch,each),position,destination:None,destination_region:None,base_id:bases[slot%bases.len()],automatic:true,ready_hour:hour,cooldown:hour,status:"ready".into(),attack_target:None,stationed_since:None,movement_history:vec![],organization:1.,ai_plan:None,region_id:province,route:vec![],progress:0.,attack_zone:None,zone_id:zone,destination_zone:None,army:None});
+            self.groups.push(Group{id,country:code.into(),name:division_name(branch,slot+1),branch:branch.into(),personnel:each,nominal:each,equipment:equipment(branch,each),position,destination:None,destination_region:None,base_id:bases[slot%bases.len()],automatic:true,ready_hour:hour,cooldown:hour,status:"ready".into(),attack_target:None,stationed_since:None,movement_history:vec![],organization:1.,ai_plan:None,region_id:province,route:vec![],progress:0.,attack_zone:None,zone_id:zone,destination_zone:None,army:None});
         }
     }
 
@@ -603,7 +794,10 @@ impl Operations {
         if !self.zone_index.contains_key(&zone){return Err("Zone inconnue.");}
         let index=self.own_division(code,group)?;
         if self.groups[index].ready_hour>hour{return Err("La division est encore en formation.");}
-        let control=self.controllers(n);let message=self.order_division(&control,index,zone)?;
+        if matches!(self.landing_phase(group),Some("sea"|"assault")){return Err("La division est en mer : attendez la fin du débarquement.");}
+        let control=self.controllers(n);
+        // Sans itinéraire terrestre vers une côte, l'ordre devient un débarquement.
+        let message=match self.order_division(&control,index,zone){Ok(m)=>m,Err(err)=>return if self.is_coastal(zone){self.order_landing(&control,code,&[group],zone,hour,false)}else{Err(err)}};
         let g=&mut self.groups[index];g.automatic=false;g.army=None;
         Ok(message.into())
     }
@@ -615,7 +809,7 @@ impl Operations {
         let ordinal=(1..).find(|k|!self.armies.iter().any(|a|a.country==code&&a.name==format!("{}{} Armée",k,if *k==1{"re"}else{"e"}))).unwrap_or(1);
         let name=name.unwrap_or_else(||format!("{}{} Armée",ordinal,if ordinal==1{"re"}else{"e"}));
         let id=self.id();let color=(self.armies.iter().filter(|a|a.country==code).count()%8) as u8;
-        self.armies.push(Army{id,country:code.into(),name:name.clone(),front:None,color,offensive:false});
+        self.armies.push(Army{id,country:code.into(),name:name.clone(),front:None,color,offensive:false,hold:false,reinforce_from:None});
         for i in &members{let g=&mut self.groups[*i];g.army=Some(id);g.automatic=false;}
         self.armies.retain(|a|a.country!=code||self.groups.iter().any(|g|g.army==Some(a.id)&&g.status!="destroyed"));
         Ok(format!("{name} formée avec {} division{}. Choisissez son front dans « Affectation ».",members.len(),if members.len()>1{"s"}else{""}))
@@ -630,19 +824,20 @@ impl Operations {
     }
     pub(crate) fn disband_army(&mut self,code:&str,army:u64)->Result<String,&'static str>{
         let name=self.armies.iter().find(|a|a.id==army&&a.country==code).map(|a|a.name.clone()).ok_or("Armée introuvable.")?;
-        for g in self.groups.iter_mut().filter(|g|g.army==Some(army)){g.army=None;}
+        // Les divisions libérées reprennent le commandement automatique (défense, garnisons).
+        for g in self.groups.iter_mut().filter(|g|g.army==Some(army)){g.army=None;g.automatic=true;g.ai_plan=None;}
         self.armies.retain(|a|a.id!=army);
-        Ok(format!("{name} dissoute : ses divisions attendent vos ordres."))
+        Ok(format!("{name} dissoute : ses divisions reprennent le commandement automatique."))
     }
     pub(crate) fn assign_army(&mut self,n:&Nation,e:&Economy,code:&str,army:u64,country:Option<String>,hour:u64)->Result<String,&'static str>{
         let index=self.armies.iter().position(|a|a.id==army&&a.country==code).ok_or("Armée introuvable.")?;
         let name=self.armies[index].name.clone();
-        let Some(other)=country else{self.armies[index].front=None;self.armies[index].offensive=false;return Ok(format!("{name} n’est plus affectée à une frontière."));};
+        let Some(other)=country else{self.armies[index].front=None;self.armies[index].offensive=false;self.armies[index].hold=false;return Ok(format!("{name} n’est plus affectée à une frontière."));};
         if other==code{return Err("Choisissez la frontière avec un autre pays.");}
         let control=self.controllers(n);
         if self.border_zones(&control,code,&other).is_empty(){return Err("Aucune de vos zones ne touche ce pays par voie de terre.");}
         // Nouveau front : l'armée s'y installe en défense ; l'offensive se relance ensuite.
-        if self.armies[index].front.as_deref()!=Some(other.as_str()){self.armies[index].offensive=false;}
+        if self.armies[index].front.as_deref()!=Some(other.as_str()){self.armies[index].offensive=false;self.armies[index].hold=false;}
         self.armies[index].front=Some(other.clone());
         for g in self.groups.iter_mut().filter(|g|g.army==Some(army)){g.automatic=false;}
         let (divisions,zones,_)=self.army_ai(n,e,&control,hour,Some(army));
@@ -655,22 +850,44 @@ impl Operations {
         let control=self.controllers(n);
         let members:Vec<usize>=self.groups.iter().enumerate().filter(|(_,g)|g.army==Some(army)&&alive(g,hour)).map(|(i,_)|i).collect();
         let mut done=0;let mut error=None;
+        let ids:Vec<u64>=members.iter().map(|&i|self.groups[i].id).collect();
         for i in members{match self.order_division(&control,i,zone){Ok(_)=>done+=1,Err(e)=>error=Some(e)}}
+        if done==0&&!ids.is_empty()&&self.is_coastal(zone){return self.order_landing(&control,code,&ids,zone,hour,false).map(|m|format!("{name} : {m}"));}
         if done==0{return Err(error.unwrap_or("Aucune division disponible dans cette armée."));}
         Ok(format!("{name} : ordre transmis à {done} division{}.",if done>1{"s"}else{""}))
+    }
+    /// Nouvelles divisions terrestres versées dans l'armée qui reçoit les recrues de leur pays (hors garnisons planifiées).
+    fn reinforce_armies(&mut self){
+        for k in 0..self.armies.len(){
+            let Some(from)=self.armies[k].reinforce_from else{continue;};
+            let (id,country)=(self.armies[k].id,self.armies[k].country.clone());
+            let mut next=from;
+            for g in self.groups.iter_mut().filter(|g|g.id>=from&&g.country==country&&g.army.is_none()&&g.status!="destroyed"&&is_ground(&g.branch)&&!self.force_plan.garrisons.contains_key(&g.id)){g.army=Some(id);g.automatic=true;next=next.max(g.id+1);}
+            self.armies[k].reinforce_from=Some(next);
+        }
+    }
+    /// Choix de l'armée qui reçoit les nouvelles recrues (une seule par pays), ou arrêt du renfort.
+    pub(crate) fn army_reinforce(&mut self,code:&str,army:u64,enabled:bool)->Result<String,&'static str>{
+        let index=self.armies.iter().position(|a|a.id==army&&a.country==code).ok_or("Armée introuvable.")?;
+        let name=self.armies[index].name.clone();
+        if !enabled{self.armies[index].reinforce_from=None;return Ok(format!("{name} ne reçoit plus les nouvelles recrues."));}
+        let from=self.next_id.max(1);
+        for a in self.armies.iter_mut().filter(|a|a.country==code){a.reinforce_from=None;}
+        self.armies[index].reinforce_from=Some(from);
+        Ok(format!("Les prochaines divisions levées rejoindront {name} dès leur formation."))
     }
     /// Offensive (ou retour en défense) d'une armée affectée à la frontière d'un pays en guerre avec le joueur.
     pub(crate) fn army_offensive(&mut self,n:&Nation,e:&Economy,code:&str,army:u64,enabled:bool,hour:u64)->Result<String,&'static str>{
         let index=self.armies.iter().position(|a|a.id==army&&a.country==code).ok_or("Armée introuvable.")?;
         let name=self.armies[index].name.clone();
-        if !enabled{self.armies[index].offensive=false;return Ok(format!("{name} repasse en défense : elle tient sa frontière sans attaquer."));}
+        if !enabled{self.armies[index].offensive=false;self.armies[index].hold=true;return Ok(format!("{name} repasse en défense : elle tient sa frontière sans attaquer."));}
         let other=self.armies[index].front.clone().ok_or("Affectez d’abord l’armée à un front.")?;
         if !self.fighting(code,&other){return Err("Vous n’êtes pas en guerre avec ce pays : l’offensive est impossible.");}
-        self.armies[index].offensive=true;
+        self.armies[index].offensive=true;self.armies[index].hold=false;
         let control=self.controllers(n);
         let (_,zones,attacks)=self.army_ai(n,e,&control,hour,Some(army));
         let s=|k:usize|if k>1{"s"}else{""};
         Ok(if attacks>0{format!("{name} passe à l’offensive : {attacks} attaque{} lancée{} depuis {zones} zone{} de front.",s(attacks),s(attacks),s(zones))}
-           else{format!("{name} passe à l’offensive : ses divisions prennent position et attaqueront dès qu’elles auront l’avantage (toutes les six heures).")})
+           else{format!("{name} passe à l’offensive : ses divisions prennent position et attaqueront dès qu’elles auront l’avantage (toutes les trois heures).")})
     }
 }

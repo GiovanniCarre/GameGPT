@@ -1,24 +1,37 @@
-// Découpe chaque province de jeu en zones militaires (1 à 9 selon sa superficie), à la manière
+// Découpe chaque province de jeu en zones militaires (1 à MAX_ZONES selon sa superficie), à la manière
 // des petites provinces de HOI4 : la ligne de front, les déplacements et les combats terrestres
 // se jouent par zone ; propriété, économie et villes restent attachées à la province.
 //
-// Méthode : des points sont tirés dans la province, regroupés en k paquets (k-moyennes),
-// puis chaque cellule de Voronoï des centres est découpée par le contour de la province.
-// Le tirage est déterministe : relancer le script redonne les mêmes zones.
+// Méthode : chaque zone est centrée sur une vraie ville et porte son nom. Les plus grandes villes de la
+// province sont retenues tant qu'elles sont assez espacées ; les vides restants (campagne, désert,
+// montagne) reçoivent des centres libres, répartis par k-moyennes. Chaque cellule de Voronoï des centres
+// est ensuite découpée par le contour de la province. Déterministe : relancer le script redonne les mêmes zones.
 //
 // Sorties :
 //  - public/data/zones.geojson : contours (id, province) pour la carte ;
 //  - public/data/zones.json : centre, nom et zones voisines, lus par le moteur et par la carte.
-import { readFile, writeFile } from 'node:fs/promises';
+import { access, readFile, writeFile } from 'node:fs/promises';
 import mapshaper from 'mapshaper';
 
 // Superficie visée pour une zone (km²) et nombre maximal de zones par province.
-const ZONE_AREA = 18_000;
-const MAX_ZONES = 9;
+// Identifiant d'une zone : province × 100 + rang (1 à MAX_ZONES).
+const ZONE_AREA = 5_500;
+const MAX_ZONES = 27;
+// Part maximale des zones centrées sur une ville (le reste comble les vides) et écart minimal entre deux
+// villes retenues, en fraction de la largeur moyenne d'une zone.
+const CITY_SHARE = 0.8;
+const CITY_SPACING = 0.6;
 const SAMPLES_PER_ZONE = 60;
 
-const regions = JSON.parse(await readFile('public/data/regions.geojson', 'utf8'));
-const cities = JSON.parse(await readFile('public/data/cities.geojson', 'utf8'));
+// Les zones sont découpées dans les provinces détaillées (copie gardée par halve-borders.mjs) quand elle existe :
+// leurs contours détaillés sont aussi écrits dans cette copie, puis `node scripts/halve-borders.mjs` allège
+// provinces et zones ensemble, ce qui garde leurs frontières communes identiques.
+const FULL = '.cache/full-borders';
+const detailed = await access(`${FULL}/regions.geojson`).then(() => true, () => false);
+const regions = JSON.parse(await readFile(detailed ? `${FULL}/regions.geojson` : 'public/data/regions.geojson', 'utf8'));
+// Villes : la copie détaillée de GeoNames (environ 16 000 villes) quand elle existe, sinon les villes du jeu.
+const detailedCities = await access('.cache/cities-detailed.geojson').then(() => true, () => false);
+const cities = JSON.parse(await readFile(detailedCities ? '.cache/cities-detailed.geojson' : 'public/data/cities.geojson', 'utf8'));
 
 // ---- Géométrie --------------------------------------------------------------
 const polygonsOf = g => !g ? [] : g.type === 'Polygon' ? [g.coordinates] : g.type === 'MultiPolygon' ? g.coordinates : [];
@@ -71,12 +84,20 @@ function voronoiCell(centers, i, box) {
 const zones = [];          // { id, province, name, center }
 const zoneFeatures = [];   // contours
 const provinceName = p => p.name_fr || p.name || p.name_en || `Province ${p.id}`;
-const citiesByProvince = new Map();
+// Villes rangées sur une grille d'un degré, pour retrouver vite celles d'une province (par son contour).
+const cityGrid = new Map();
 for (const c of cities.features) {
-  const id = c.properties.REGION_ID;
-  if (id == null) continue;
-  if (!citiesByProvince.has(id)) citiesByProvince.set(id, []);
-  citiesByProvince.get(id).push(c);
+  const [x, y] = c.geometry?.coordinates || [];
+  if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+  const key = `${Math.floor(x)}:${Math.floor(y)}`;
+  if (!cityGrid.has(key)) cityGrid.set(key, []);
+  cityGrid.get(key).push({ x, y, name: c.properties.NAME, population: Number(c.properties.POP_MAX) || 0 });
+}
+function citiesIn(polygons, box) {
+  const found = [];
+  for (let gx = Math.floor(box[0]); gx <= Math.floor(box[2]); gx++) for (let gy = Math.floor(box[1]); gy <= Math.floor(box[3]); gy++)
+    for (const c of cityGrid.get(`${gx}:${gy}`) || []) if (inPolygons(c.x, c.y, polygons)) found.push(c);
+  return found.sort((a, b) => b.population - a.population || a.name.localeCompare(b.name));
 }
 const round6 = v => Math.round(v * 1e6) / 1e6;
 let processed = 0;
@@ -99,46 +120,53 @@ for (const feature of regions.features) {
   }
   if (!samples.length) for (const [x, y] of all) samples.push([x * kx, y]);
   const zoneCount = Math.min(k, samples.length);
-  // k-moyennes avec initialisation k-means++ déterministe.
-  const centers = [samples[Math.floor(rand() * samples.length)]];
   const d2 = (a, b) => (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
-  while (centers.length < zoneCount) {
-    const weights = samples.map(s => Math.min(...centers.map(c => d2(s, c))));
-    const total = weights.reduce((s, w) => s + w, 0);
-    let r = rand() * total, pick = samples.length - 1;
-    for (let i = 0; i < samples.length; i++) { r -= weights[i]; if (r <= 0) { pick = i; break; } }
-    centers.push(samples[pick]);
+  // 1. Centres sur les plus grandes villes, assez espacées les unes des autres.
+  const towns = citiesIn(polygons, [minX, minY, maxX, maxY]).map(c => ({ ...c, point: [c.x * kx, c.y] }));
+  const spacing = CITY_SPACING * Math.sqrt(area / zoneCount) / 111;
+  const cityLimit = zoneCount === 1 ? 1 : Math.max(1, Math.floor(zoneCount * CITY_SHARE));
+  const seeds = [];
+  for (const town of towns) {
+    if (seeds.length >= cityLimit) break;
+    if (seeds.every(s => d2(s.point, town.point) >= spacing * spacing)) seeds.push({ point: town.point, town });
   }
-  let assignment = new Array(samples.length).fill(0);
-  for (let iteration = 0; iteration < 30; iteration++) {
-    assignment = samples.map(s => { let best = 0; for (let c = 1; c < centers.length; c++) if (d2(s, centers[c]) < d2(s, centers[best])) best = c; return best; });
+  // 2. Centres libres dans les plus grands vides : à chaque fois, le point tiré le plus éloigné des centres.
+  while (seeds.length < zoneCount) {
+    let pick = samples[0], far = -1;
+    for (const s of samples) { const d = seeds.length ? Math.min(...seeds.map(c => d2(s, c.point))) : rand(); if (d > far) { far = d; pick = s; } }
+    seeds.push({ point: pick, town: null });
+  }
+  // 3. Les centres libres glissent vers le milieu de leur part de province ; les villes restent fixes.
+  const nearest = s => { let best = 0; for (let c = 1; c < seeds.length; c++) if (d2(s, seeds[c].point) < d2(s, seeds[best].point)) best = c; return best; };
+  for (let iteration = 0; iteration < 20; iteration++) {
+    const assignment = samples.map(nearest);
     let moved = false;
-    for (let c = 0; c < centers.length; c++) {
+    seeds.forEach((seed, c) => {
+      if (seed.town) return;
       const members = samples.filter((_, i) => assignment[i] === c);
-      if (!members.length) continue;
+      if (!members.length) return;
       const next = [members.reduce((s, m) => s + m[0], 0) / members.length, members.reduce((s, m) => s + m[1], 0) / members.length];
-      if (d2(next, centers[c]) > 1e-12) moved = true;
-      centers[c] = next;
-    }
+      if (d2(next, seed.point) > 1e-12) moved = true;
+      seed.point = next;
+    });
     if (!moved) break;
   }
-  // Centre de chaque zone : le point tiré le plus proche du centre de son paquet (donc dans la zone).
-  const anchors = centers.map((c, index) => {
+  const centers = seeds.map(s => s.point);
+  const assignment = samples.map(nearest);
+  // Centre affiché : la ville elle-même, sinon le point tiré le plus proche du centre libre (donc dans la zone).
+  const anchors = seeds.map((seed, index) => {
+    if (seed.town) return [round6(seed.town.x), round6(seed.town.y)];
     const members = samples.filter((_, i) => assignment[i] === index);
-    const best = (members.length ? members : samples).reduce((a, b) => d2(a, c) <= d2(b, c) ? a : b);
+    const best = (members.length ? members : samples).reduce((a, b) => d2(a, seed.point) <= d2(b, seed.point) ? a : b);
     return [round6(best[0] / kx), round6(best[1])];
   });
-  // Nom : la plus grande ville de la zone, sinon le nom de la province suivi du secteur.
-  const towns = (citiesByProvince.get(p.id) || []).map(c => {
-    const [x, y] = c.geometry.coordinates, s = [x * kx, y];
-    let best = 0; for (let i = 1; i < centers.length; i++) if (d2(s, centers[i]) < d2(s, centers[best])) best = i;
-    return { zone: best, name: c.properties.NAME, population: Number(c.properties.POP_MAX) || 0 };
-  });
+  // Nom : la ville centre ; pour un centre libre, la plus grande ville de sa zone, sinon « province, secteur n ».
   const base = provinceName(p);
-  const ids = centers.map((_, i) => p.id * 10 + i + 1);
-  centers.forEach((_, i) => {
-    const town = towns.filter(t => t.zone === i).sort((a, b) => b.population - a.population)[0];
-    const name = zoneCount === 1 ? base : town ? `${town.name} (${base})` : `${base}, secteur ${i + 1}`;
+  const ids = centers.map((_, i) => p.id * 100 + i + 1);
+  let sector = 0;
+  seeds.forEach((seed, i) => {
+    const town = seed.town || towns.find(c => nearest(c.point) === i);
+    const name = zoneCount === 1 ? (town ? `${town.name} (${base})` : base) : town ? `${town.name} (${base})` : `${base}, secteur ${++sector}`;
     zones.push({ id: ids[i], province: p.id, name, center: anchors[i] });
   });
   if (zoneCount === 1) {
@@ -187,7 +215,9 @@ for (const [key, count] of shared) {
 }
 for (const list of neighbors.values()) list.sort((a, b) => a - b);
 
-await writeFile('public/data/zones.geojson', JSON.stringify({ type: 'FeatureCollection', features: zoneFeatures }));
-await writeFile('public/data/zones.json', JSON.stringify({ version: 1, zone_area: ZONE_AREA, zones: kept.map(z => ({ ...z, neighbors: neighbors.get(z.id) })) }));
+const zoneText = JSON.stringify({ type: 'FeatureCollection', features: zoneFeatures });
+await writeFile('public/data/zones.geojson', zoneText);
+if (detailed) await writeFile(`${FULL}/zones.geojson`, zoneText);
+await writeFile('public/data/zones.json', JSON.stringify({ version: 2, zone_area: ZONE_AREA, zones: kept.map(z => ({ ...z, neighbors: neighbors.get(z.id) })) }));
 const isolated = kept.filter(z => !neighbors.get(z.id).length).length;
 console.log(`${regions.features.length} provinces → ${kept.length} zones (${isolated} sans voisine terrestre).`);

@@ -84,8 +84,10 @@ impl EuropeanUnion{
             else if let Some(r)=n.relations.iter().find(|r|r.code==m.code){m.population=r.population;m.gdp_eur=to_euro(r.gdp,&r.currency);m.relationship=r.score();}
         }
         self.annual_budget_eur=self.members.iter().map(|m|m.gdp_eur).sum::<f64>()*0.01;
-        self.funds_suspended=self.member&&(n.institutions.integrity<40.||n.institutions.liberties<45.||n.wars.iter().any(|w|w.active&&self.members.iter().any(|m|m.code==w.target)));
-        self.suspension_reason=if !self.funds_suspended{String::new()}else if n.wars.iter().any(|w|w.active&&self.members.iter().any(|m|m.code==w.target)){"Conflit armé avec un État membre.".into()}else{"Intégrité inférieure à 40 ou libertés inférieures à 45.".into()};
+        let member_war=n.wars.iter().any(|w|w.active&&self.members.iter().any(|m|m.code==w.target))||n.operations.campaigns.iter().any(|c|c.active&&(c.a==*code||c.b==*code)&&self.members.iter().any(|m|m.code!=*code&&(m.code==c.a||m.code==c.b)));
+        let condemned=n.reactions.isolation>=50.;
+        self.funds_suspended=self.member&&(n.institutions.integrity<40.||n.institutions.liberties<45.||member_war||condemned);
+        self.suspension_reason=if !self.funds_suspended{String::new()}else if member_war{"Conflit armé avec un État membre.".into()}else if condemned{"Condamnation internationale : agression ou annexion non reconnue.".into()}else{"Intégrité inférieure à 40 ou libertés inférieures à 45.".into()};
         self.annual_contribution=if self.member{e.gdp()*0.01}else{0.};
         let weight=|m:&Member|m.population*(40000./(m.gdp_eur*1e6/m.population.max(1.)).max(1000.)).sqrt().clamp(0.5,2.);
         let all_weights=self.members.iter().map(&weight).sum::<f64>().max(1.);

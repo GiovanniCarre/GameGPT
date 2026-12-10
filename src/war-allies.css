@@ -18,7 +18,7 @@
 .war-side{flex:1 1 280px;min-width:0}
 .war-side.us{border-top:4px solid var(--data-us)}
 .war-side.them{border-top:4px solid var(--data-enemy)}
-.war-side header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+.war-side header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;height:auto;padding:0;background:none;border:0;color:inherit}
 .war-side header>div{display:flex;flex-direction:column}
 .war-allies .war-side button{min-height:36px;padding:0 12px;border-radius:var(--radius-control);border:1px solid var(--color-accent);background:var(--color-accent);color:var(--color-primary);font:700 13px var(--font-body);cursor:pointer}
 .war-allies .war-side button:disabled,.war-allies .war-side button.on{background:transparent;color:color-mix(in srgb,var(--data-ally) 85%,var(--color-surface));border-color:var(--data-ally);cursor:default}

@@ -6,12 +6,12 @@
   "datasets": {
     "countries": {
       "count": 257,
-      "bytes": 1398666,
+      "bytes": 579522,
       "upstream": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_admin_0_countries.geojson"
     },
     "regions": {
       "count": 955,
-      "bytes": 2799117,
+      "bytes": 1374926,
       "upstream": "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_10m_admin_1_states_provinces.geojson",
       "simplified": {
         "sourceCount": 4513,
@@ -41,5 +41,9 @@
       "regionsAtLimit": 912,
       "megacityPopulation": 2000000
     }
+  },
+  "borders": {
+    "keep": "6%",
+    "preparedAt": "2026-12-10T15:58:43.453Z"
   }
 }

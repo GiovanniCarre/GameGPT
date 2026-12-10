@@ -10,6 +10,8 @@ pub(crate) fn starting_personnel(code:&str,population:f64)->f64{
     // RUS/UKR are mobilized scenario forces, not claimed official census values.
     match code{"FRA"=>201_500.,"ESP"=>120_000.,"RUS"=>1_000_000.,"UKR"=>800_000.,_ =>(population*0.003).min(3_000_000.)}.min(population*0.03)
 }
+/// Coût d'un soldat tué pour son pays, en millions : pensions, indemnités et remplacement.
+pub(crate) const SOLDIER_LOSS_COST:f64=0.3;
 pub fn distance(a:Point,b:Point)->f64{let dy=(a[1]-b[1]).to_radians();let dx=((a[0]-b[0]+540.).rem_euclid(360.)-180.).to_radians();let h=(dy/2.).sin().powi(2)+a[1].to_radians().cos()*b[1].to_radians().cos()*(dx/2.).sin().powi(2);6371.*2.*h.clamp(0.,1.).sqrt().asin()}
 pub fn advance_toward(from:Point,to:Point,max_km:f64)->Point{
     let remaining=distance(from,to);if remaining<=max_km{return to;}
@@ -66,18 +68,45 @@ pub struct Operations{pub force_plan:crate::force_plan::ForcePlan,pub initialize
     pub zone_control:std::collections::BTreeMap<u32,String>,pub armies:Vec<crate::divisions::Army>,
     /// Résistance des provinces occupées par le joueur et groupes rebelles actifs ou récents.
     pub insurgencies:Vec<crate::insurgency::Insurgency>,pub rebels:Vec<crate::insurgency::Rebels>,
+    /// Matériel détruit en attente de règlement (millions, monnaie de chaque pays) : versé à la dette chaque jour.
+    pub war_bills:std::collections::BTreeMap<String,f64>,
+    /// Résistance des provinces annexées par le joueur (cinq ans d'intégration).
+    pub integrations:Vec<crate::insurgency::Integration>,
+    /// Milice locale des zones attaquées sans division pour les défendre : [combattants, effectif initial].
+    pub militia:std::collections::BTreeMap<u32,[f64;2]>,
     /// Nominal strength of purged destroyed groups per country: [ground, all branches]. Keeps capitulation and war-fatigue ratios unchanged.
-    pub destroyed_nominal:std::collections::HashMap<String,[f64;2]>}
+    pub destroyed_nominal:std::collections::HashMap<String,[f64;2]>,
+    /// Scénario historique : époque (vide = 2026), effectifs de départ par pays et coût relatif d’un soldat.
+    pub era:String,pub scenario_forces:std::collections::BTreeMap<String,f64>,pub soldier_cost_scale:f64,
+    /// Débarquements en préparation, en mer ou à l'assaut d'une plage.
+    pub landings:Vec<crate::landings::Landing>,
+    /// Zones côtières de l'atlas (non sauvegardées).
+    #[serde(skip)]pub coastal:std::collections::HashSet<u32>}
 #[derive(Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
 pub enum Decision{ForceObjectives{personnel:u32,targets:Vec<crate::force_plan::ForceTarget>},SetPersonnel{personnel:u32},RestoreOrganization,ResumeOffensives,Industry{decision:crate::war_economy::IndustryDecision},BuildBase{region_id:u32,name:String},Recruit{base:u64,branch:String,personnel:u32},BuyMissiles{resource:String,quantity:u32},Move{group:u64,region_id:u32,position:Option<Point>},Sail{group:u64,position:Point},Automatic{group:u64,enabled:bool},Bombard{group:u64,target_kind:String,target_id:u64,quantity:u32},Attack{group:u64,target_kind:String,target_id:u64,quantity:u32},Stop{group:u64},Peace{target:String,terms:String,region_ids:Vec<u32>,amount:f64},InspectCity{place_id:u64},Surrender{target:String},ReplyTreaty{id:u64,accept:bool},Restructure,
-    MoveDivision{group:u64,zone:u32},CreateArmy{groups:Vec<u64>,#[serde(default)]name:Option<String>},JoinArmy{army:u64,groups:Vec<u64>},DisbandArmy{army:u64},AssignArmy{army:u64,country:Option<String>},MoveArmy{army:u64,zone:u32},ArmyOffensive{army:u64,enabled:bool}}
-pub fn branch_label(branch:&str)->&str{match branch{"infantry"=>"Soldats","armor"=>"Blindés","air"=>"Aviation","navy"=>"Flotte","missile"=>"Lance-missiles",_=>"Défense antimissile"}}
+    MoveDivision{group:u64,zone:u32},CreateArmy{groups:Vec<u64>,#[serde(default)]name:Option<String>},JoinArmy{army:u64,groups:Vec<u64>},DisbandArmy{army:u64},AssignArmy{army:u64,country:Option<String>},MoveArmy{army:u64,zone:u32},ArmyOffensive{army:u64,enabled:bool},ArmyReinforce{army:u64,enabled:bool},Land{groups:Vec<u64>,zone:u32}}
+pub fn branch_label(branch:&str)->&str{match branch{"infantry"=>"Soldats","armor"=>"Blindés","cavalry"=>"Cavalerie","air"=>"Aviation","navy"=>"Flotte","missile"=>"Lance-missiles",_=>"Défense antimissile"}}
 impl Operations{
+    /// Armée de référence d’un pays : celle du scénario si elle est connue.
+    pub(crate) fn baseline(&self,code:&str,population:f64)->f64{
+        if let Some(army)=self.scenario_forces.get(code){return *army;}
+        if self.historical(){(population*0.004).min(3_000_000.)}else{starting_personnel(code,population)}
+    }
+    pub(crate) fn historical(&self)->bool{!self.era.is_empty()&&self.era!="modern"}
+    /// Coût d’un soldat relatif à 2026 : les salaires et le matériel d’époque coûtaient bien moins.
+    pub(crate) fn cost_scale(&self)->f64{if self.soldier_cost_scale>0.{self.soldier_cost_scale}else{1.}}
+    /// Répartition des forces de départ : (branche, part de l’effectif, nombre de groupes visé).
+    fn doctrine(&self)->Vec<(&'static str,f64,usize)>{match self.era.as_str(){
+        "1870"=>vec![("infantry",0.74,6),("cavalry",0.18,3),("navy",0.08,1)],
+        "1914"=>vec![("infantry",0.76,6),("cavalry",0.1,2),("air",0.02,1),("navy",0.12,1)],
+        "1939"=>vec![("infantry",0.52,6),("armor",0.14,4),("cavalry",0.04,2),("air",0.18,2),("navy",0.12,1)],
+        _=>vec![("infantry",0.42,6),("armor",0.2,4),("cavalry",0.06,2),("air",0.15,2),("navy",0.08,1),("missile",0.04,2),("anti_missile",0.05,3)],
+    }}
     pub(crate) fn id(&mut self)->u64{let id=self.next_id.max(1);self.next_id=id+1;id}
     /// Lieu du premier affrontement réel d’une guerre (combat, siège, frappe) : la bulle de guerre s’y affiche.
     pub(crate) fn mark_first_action(&mut self,campaign:u64,position:Point){if let Some(c)=self.campaigns.iter_mut().find(|c|c.id==campaign&&c.first_action.is_none()){c.first_action=Some(position);}}
-    pub(crate) fn report(&mut self,hour:u64,campaign:Option<u64>,country:&str,text:String){let id=self.id();self.reports.push(Report{id,hour,campaign,country:country.into(),text,briefing:None});if self.reports.len()>160{self.reports.remove(0);}}
+    pub(crate) fn report(&mut self,hour:u64,campaign:Option<u64>,country:&str,text:String){let id=self.id();self.reports.push(Report{id,hour,campaign,country:country.into(),text,briefing:None});if self.reports.len()>crate::history::REPORT_LIMIT{self.reports.remove(0);}}
     pub fn personnel(&self,code:&str)->f64{self.groups.iter().filter(|g|g.country==code&&g.status!="destroyed").map(|g|g.personnel).sum()}
     pub fn fighting(&self,a:&str,b:&str)->bool{self.campaigns.iter().any(|c|c.active&&((c.a==a&&c.b==b)||(c.a==b&&c.b==a)))}
     pub fn bankrupt(&self,code:&str)->bool{self.finances.iter().any(|f|f.country==code&&f.status=="default")}
@@ -114,7 +143,7 @@ impl Operations{
         if self.initialized{if self.city_control_version<1{for city in &mut self.cities{if city.controlled_by.is_none(){if let Some(control)=n.controls.iter().find(|v|v.region_id==city.region_id&&v.occupied&&v.original==city.country){city.controlled_by=Some(control.owner.clone());city.occupied_since=Some(hour);}}}}self.city_control_version=2;if !n.development.initialized{for c in self.campaigns.iter_mut().filter(|c|c.active){c.last_report_hour=Some(hour);c.report_losses_a=c.losses_a;c.report_losses_b=c.losses_b;c.report_civilians=c.civilians;}}return;}self.initialized=true;self.city_control_version=2;self.next_id=1;
         let mut countries:Vec<_>=n.relations.iter().map(|r|(r.code.clone(),r.population)).collect();countries.push((e.profile.code.clone(),n.demography.population));
         for (code,pop) in countries{
-            let initial_missiles=if code==e.profile.code{(pop/1_000_000.).clamp(2.,150.) as u32+(pop/500_000.).clamp(4.,300.) as u32}else{
+            let initial_missiles=if self.historical(){0}else if code==e.profile.code{(pop/1_000_000.).clamp(2.,150.) as u32+(pop/500_000.).clamp(4.,300.) as u32}else{
                 let gdp=n.relations.iter().find(|r|r.code==code).map(|r|r.gdp).unwrap_or(0.);
                 crate::country_ai::missile_reserve_target(gdp,pop)
             };
@@ -122,17 +151,17 @@ impl Operations{
             let mut towns:Vec<_>=cities["features"].as_array().into_iter().flatten().filter(|f|f["properties"]["ADM0_A3"].as_str()==Some(code.as_str())).collect();towns.sort_by(|a,b|b["properties"]["POP_MAX"].as_f64().unwrap_or(0.).total_cmp(&a["properties"]["POP_MAX"].as_f64().unwrap_or(0.)));
             for town in towns.iter().take(5){let p=&town["properties"];let Some(x)=town["geometry"]["coordinates"][0].as_f64()else{continue;};let Some(y)=town["geometry"]["coordinates"][1].as_f64()else{continue;};let id=self.id();self.cities.push(City{id,place_id:p["PLACE_ID"].as_u64().unwrap_or(0),country:code.clone(),name:p["NAME"].as_str().unwrap_or("Ville").into(),region_id:p["REGION_ID"].as_u64().unwrap_or(0) as u32,position:[x,y],population:p["POP_MAX"].as_f64().unwrap_or(0.).min(pop).max(0.),damage:0.,controlled_by:None,occupied_since:None});}
             let anchor=towns.first().and_then(|town|Some([town["geometry"]["coordinates"][0].as_f64()?,town["geometry"]["coordinates"][1].as_f64()?]));
-            let mut home_regions:Vec<_>=regions.iter().filter(|r|r.adm0_a3==code&&r.center.is_some()&&anchor.is_none_or(|p|distance(p,r.center.unwrap())<2500.)).collect();
+            let mut home_regions:Vec<_>=regions.iter().filter(|r|n.owner(r)==code&&r.center.is_some()&&anchor.is_none_or(|p|distance(p,r.center.unwrap())<2500.)).collect();
             home_regions.sort_by(|a,b|urban.get(&b.id).copied().unwrap_or(0.).total_cmp(&urban.get(&a.id).copied().unwrap_or(0.)).then(a.id.cmp(&b.id)));
             if home_regions.is_empty(){continue;}
             let mut bases=vec![];for region in home_regions.iter().take(if pop>=10_000_000.{6}else{3}){
                 let position=towns.iter().find(|t|t["properties"]["REGION_ID"].as_u64()==Some(u64::from(region.id))).and_then(|t|Some([t["geometry"]["coordinates"][0].as_f64()?,t["geometry"]["coordinates"][1].as_f64()?])).unwrap_or(region.center.unwrap());
                 let id=self.id();self.bases.push(Base{id,country:code.clone(),name:format!("Base de {}",region.label()),region_id:region.id,position,health:100.,ready_hour:hour});bases.push(id);
             }
-            let army=starting_personnel(&code,pop);
+            let army=self.baseline(&code,pop);
             // Divisions réparties d’abord dans les zones frontalières, puis dans les zones des provinces les plus peuplées.
             let provinces:Vec<u32>=home_regions.iter().map(|r|r.id).collect();let sites=self.starting_sites(&code,&provinces);
-            for (branch,share,wanted) in [("infantry",0.48,6_usize),("armor",0.2,4),("air",0.15,2),("navy",0.08,1),("missile",0.04,2),("anti_missile",0.05,3)]{
+            for (branch,share,wanted) in self.doctrine(){
                 if crate::divisions::is_ground(branch){self.starting_divisions(&code,branch,army*share,&sites,&bases,hour);continue;}
                 let parts=wanted.min(bases.len()).min(((army*share/100.).floor() as usize).max(1));
                 for slot in 0..parts{let base=self.bases.iter().find(|b|b.id==bases[slot%bases.len()]).unwrap().clone();let personnel=army*share/parts as f64;let id=self.id();self.groups.push(Group{id,country:code.clone(),name:format!("{} · {}",branch_label(branch),base.name),branch:branch.into(),personnel,nominal:personnel,equipment:equipment(branch,personnel),position:base.position,destination:None,destination_region:None,attack_target:None,stationed_since:None,movement_history:vec![],organization:1.,ai_plan:None,base_id:base.id,automatic:true,ready_hour:hour,cooldown:hour,status:"ready".into(),region_id:base.region_id,route:vec![],progress:0.,attack_zone:None,zone_id:0,destination_zone:None,army:None});}
@@ -160,7 +189,16 @@ impl Operations{
             Decision::Attack{group,target_kind,target_id,quantity}=>self.order_attack(n,e,regions,group,&target_kind,target_id,quantity,hour),
             Decision::Stop{group}=>{let g=self.groups.iter_mut().find(|g|g.id==group&&g.country==code&&g.status!="destroyed").ok_or("Groupe national introuvable.")?;g.automatic=false;g.ai_plan=None;g.attack_target=None;g.destination=None;g.destination_region=None;g.destination_zone=None;g.route.clear();g.attack_zone=None;g.progress=0.;if g.ready_hour<=hour{g.status="ready".into();}Ok("Déplacement et poursuite arrêtés. Les tirs déjà engagés poursuivent leur mission.".into())},
             Decision::BuildBase{region_id,name}=>{let region=regions.iter().find(|r|r.id==region_id).ok_or("Province inconnue.")?;if n.owner(region)!=code||name.trim().is_empty()||name.chars().count()>80||self.bases.iter().filter(|b|b.country==code&&b.health>0.).count()>=12{return Err("Choisissez une province contrôlée, un nom de 1 à 80 caractères ; maximum douze bases.");}if self.bankrupt(&code){return Err("Restructurez la dette avant de financer une base.");}let p=self.base_site(region).ok_or("Position géographique indisponible.")?;let cost=e.gdp()*0.00005;e.transfer(cost);let id=self.id();self.bases.push(Base{id,country:code,name:name.trim().into(),region_id,position:p,health:100.,ready_hour:hour+168});Ok("Base financée : ouverture dans sept jours, position enregistrée sur la carte.".into())},
-            Decision::Recruit{base,branch,personnel}=>{if !["infantry","armor","air","navy","missile","anti_missile"].contains(&branch.as_str())||personnel<100||personnel>300_000{return Err("Choisissez un type de force et un effectif de 100 à 300 000 personnes.");}if equipment(&branch,f64::from(personnel))<1.{return Err("Effectif trop faible pour ce matériel : aviation 300, marine 1 500, lanceurs 200 personnes minimum.");}if self.groups.len()>=4096||self.groups.iter().filter(|g|g.country==code&&g.status!="destroyed").count()>=200{return Err("Limite de 200 groupes nationaux atteinte.");}if self.personnel(&code)+f64::from(personnel)+n.military.reserves>self.army_ceiling(&code,hour){return Err("Plafond militaire du traité dépassé.");}if self.personnel(&code)+f64::from(personnel)+n.military.reserves>(n.demography.population-self.territorial_impacts.iter().find(|v|v.country==code).map(|v|v.unavailable_population).unwrap_or(0.))*0.10{return Err("Les forces et réserves dépasseraient 10 % de la population disponible.");}if self.bankrupt(&code){return Err("Le recrutement attend une restructuration de la dette.");}let b=self.bases.iter().find(|b|b.id==base&&b.country==code&&b.health>0.&&b.ready_hour<=hour).ok_or("Base nationale disponible requise.")?.clone();let cost=f64::from(personnel)*match branch.as_str(){"infantry"=>0.025,"armor"=>0.06,"navy"=>0.15,_=>0.1};if cost>e.gdp()*0.03{return Err("Ce recrutement dépasse 3 % du PIB. Réduisez l’effectif.");}e.transfer(cost);let id=self.id();self.groups.push(Group{id,country:code,name:format!("{} #{id}",branch_label(&branch)),equipment:equipment(&branch,f64::from(personnel)),branch,personnel:f64::from(personnel),nominal:f64::from(personnel),position:b.position,destination:None,destination_region:None,attack_target:None,stationed_since:None,movement_history:vec![],organization:1.,ai_plan:None,base_id:base,automatic:true,ready_hour:hour+720,cooldown:hour,status:"training".into(),region_id:b.region_id,route:vec![],progress:0.,attack_zone:None,zone_id:0,destination_zone:None,army:None});Ok("Formation financée : effectif réservé dans la population, disponible dans trente jours.".into())},
+            Decision::Recruit{base,branch,personnel}=>{if !["infantry","armor","cavalry","air","navy","missile","anti_missile"].contains(&branch.as_str())||personnel<100||personnel>300_000{return Err("Choisissez un type de force et un effectif de 100 à 300 000 personnes.");}if equipment(&branch,f64::from(personnel))<1.{return Err("Effectif trop faible pour ce matériel : aviation 300, marine 1 500, lanceurs 200 personnes minimum.");}if self.groups.len()>=crate::divisions::MAX_GROUPS||self.groups.iter().filter(|g|g.country==code&&g.status!="destroyed").count()>=300{return Err("Limite de 300 groupes nationaux atteinte.");}if self.personnel(&code)+f64::from(personnel)+n.military.reserves>self.army_ceiling(&code,hour){return Err("Plafond militaire du traité dépassé.");}if self.personnel(&code)+f64::from(personnel)+n.military.reserves>(n.demography.population-self.territorial_impacts.iter().find(|v|v.country==code).map(|v|v.unavailable_population).unwrap_or(0.))*0.10{return Err("Les forces et réserves dépasseraient 10 % de la population disponible.");}if self.bankrupt(&code){return Err("Le recrutement attend une restructuration de la dette.");}// Divisions terrestres : elles se forment à la capitale ; les autres forces, à la base choisie.
+                let ground=crate::divisions::is_ground(&branch);let home=if ground{self.capital(n,&code)}else{None};
+                let b=self.bases.iter().find(|b|b.id==base&&b.country==code&&b.health>0.&&b.ready_hour<=hour).or_else(||home.and(self.bases.iter().find(|b|b.country==code&&b.health>0.))).cloned();
+                if b.is_none()&&home.is_none(){return Err("Base nationale disponible requise.");}
+                let (spawn,spawn_region,spawn_base)=match (home,&b){(Some((p,r)),_)=>(p,r,b.as_ref().map(|v|v.id).unwrap_or(0)),(None,Some(v))=>(v.position,v.region_id,v.id),(None,None)=>unreachable!()};
+                let cost=f64::from(personnel)*match branch.as_str(){"infantry"=>0.025,"armor"=>0.06,"cavalry"=>0.04,"navy"=>0.15,_=>0.1};if cost>e.gdp()*0.03{return Err("Ce recrutement dépasse 3 % du PIB. Réduisez l’effectif.");}e.transfer(cost);// Forces terrestres : autant de divisions complètes que l’effectif en contient (10 000 hommes chacune).
+                let parts=if ground{(f64::from(personnel)/crate::divisions::DIVISION_SIZE).round().max(1.) as usize}else{1};let each=f64::from(personnel)/parts as f64;
+                if self.groups.len()+parts>crate::divisions::MAX_GROUPS{return Err("Limite des groupements atteinte ; réduisez le recrutement.");}
+                for _ in 0..parts{let id=self.id();let ordinal=self.groups.iter().filter(|g|g.country==code&&g.branch==branch).count()+1;let name=if ground{crate::divisions::division_name(&branch,ordinal)}else{format!("{} #{id}",branch_label(&branch))};self.groups.push(Group{id,country:code.clone(),name,equipment:equipment(&branch,each),branch:branch.clone(),personnel:each,nominal:each,position:spawn,destination:None,destination_region:None,attack_target:None,stationed_since:None,movement_history:vec![],organization:1.,ai_plan:None,base_id:spawn_base,automatic:true,ready_hour:hour+720,cooldown:hour,status:"training".into(),region_id:spawn_region,route:vec![],progress:0.,attack_zone:None,zone_id:0,destination_zone:None,army:None});}
+                Ok(if ground{format!("{parts} division{} financée{} : effectif réservé dans la population, disponible{} dans trente jours.",if parts>1{"s"}else{""},if parts>1{"s"}else{""},if parts>1{"s"}else{""})}else{"Formation financée : effectif réservé dans la population, disponible dans trente jours.".into()})},
             Decision::BuyMissiles{resource,quantity}=>{if !["missiles","interceptors"].contains(&resource.as_str())||quantity==0||quantity>10_000{return Err("Commande de 1 à 10 000 missiles.");}if self.bankrupt(&code){return Err("Les achats d’armement attendent la restructuration.");}let cost=f64::from(quantity)*2.;if cost>e.gdp()*0.02{return Err("L’achat dépasse 2 % du PIB.");}let a=self.arsenals.iter_mut().find(|a|a.country==code).ok_or("Arsenal indisponible.")?;if a.missiles.saturating_add(quantity)>100_000{return Err("Stock maximal : 100 000 missiles.");}a.missiles+=quantity;e.transfer(cost);Ok("Achat comptabilisé ; missiles disponibles pour les frappes et la défense antimissile.".into())},
             Decision::Move{group,region_id,position} if self.groups.iter().any(|g|g.id==group&&crate::divisions::is_ground(&g.branch))=>{
                 let zone=match position{Some(p)=>self.zone_near(region_id,p),None=>self.main_zone(region_id)}.ok_or("Province inconnue.")?;
@@ -195,6 +233,8 @@ impl Operations{
             Decision::AssignArmy{army,country}=>self.assign_army(n,e,&code,army,country,hour),
             Decision::MoveArmy{army,zone}=>self.move_army(n,&code,army,zone,hour),
             Decision::ArmyOffensive{army,enabled}=>self.army_offensive(n,e,&code,army,enabled,hour),
+            Decision::ArmyReinforce{army,enabled}=>self.army_reinforce(&code,army,enabled),
+            Decision::Land{groups,zone}=>{let control=self.controllers(n);self.order_landing(&control,&code,&groups,zone,hour,false)},
         }
     }
     pub(crate) fn claims_for(&self,n:&Nation,target:&str,ids:&[u32])->Vec<Claim>{
@@ -220,13 +260,14 @@ impl Operations{
         let pop=if country==e.profile.code{n.demography.population}else{n.relations.iter().find(|r|r.code==country).map(|r|r.population).unwrap_or(0.)};let people=people.max(0.).min((pop-1.).max(0.));
         if people<=0.{return;}
         // Working-age participation is approximated at 60%; emergency support costs 0.01 million per death.
-        let output_factor=(1.-0.6*people/pop.max(1.)).max(0.01);let response_cost=people*0.01;
+        // Soldat tué : pensions, indemnités et formation de son remplaçant s'ajoutent aux secours d'urgence.
+        let output_factor=(1.-0.6*people/pop.max(1.)).max(0.01);let response_cost=people*if civilian{0.01}else{SOLDIER_LOSS_COST*self.cost_scale()};
         if country==e.profile.code{n.demography.population-=people;n.demography.deaths+=people;e.real_gdp=(e.real_gdp*output_factor).max(1.);e.transfer(response_cost);if civilian{n.military.civilian_losses+=people}else{n.military.total_losses+=people;self.legacy_losses=n.military.total_losses;}}
         else if let Some(r)=n.relations.iter_mut().find(|r|r.code==country){r.population=(r.population-people).max(1.);r.gdp=(r.gdp*output_factor).max(1.);r.debt+=response_cost;}
     }
-    pub fn valid(&self)->bool{self.force_plan.valid()&&(!self.initialized||self.next_id>0)&&self.bases.len()<=1200&&self.groups.len()<=4096&&self.cities.len()<=15000&&self.missions.len()<=300&&self.campaigns.len()<=128&&self.treaties.len()<=80&&self.reports.len()<=160&&self.battles.len()<=crate::divisions::BATTLE_LIMIT&&self.armies.len()<=256&&self.zone_control.len()<=20_000&&self.finances.len()<=300&&self.ai_countries.len()<=300&&self.factories.len()<=9000&&self.depots.len()<=300&&self.arms_sales.len()<=80&&self.factories.iter().all(|f|[f.capacity,f.produced,f.buffer].iter().all(|v|v.is_finite()&&*v>=0.)&&f.capacity>0.&&f.capacity<=200.&&["fuel","ammunition","missiles","interceptors"].contains(&f.resource.as_str()))&&self.arms_sales.iter().all(|s|[s.quantity,s.unit_price].iter().all(|v|v.is_finite()&&*v>0.))&&self.bases.iter().all(|b|b.health.is_finite()&&(0.0..=100.0).contains(&b.health))&&self.groups.iter().all(|g|[g.personnel,g.nominal,g.equipment].iter().all(|v|v.is_finite()&&*v>=0.)&&g.position.iter().all(|v|v.is_finite())&&g.progress.is_finite()&&g.route.len()<=1000&&g.organization.is_finite()&&(0.0..=1.0).contains(&g.organization)&&g.ai_plan.as_ref().is_none_or(|p|p.position.iter().all(|v|v.is_finite())&&p.review_hour>=p.decided_hour))}
+    pub fn valid(&self)->bool{self.force_plan.valid()&&(!self.initialized||self.next_id>0)&&self.bases.len()<=1200&&self.groups.len()<=crate::divisions::MAX_GROUPS&&self.cities.len()<=15000&&self.missions.len()<=300&&self.campaigns.len()<=128&&self.treaties.len()<=256&&self.reports.len()<=160&&self.battles.len()<=crate::divisions::BATTLE_LIMIT&&self.armies.len()<=256&&self.landings.len()<=400&&self.zone_control.len()<=20_000&&self.finances.len()<=300&&self.ai_countries.len()<=300&&self.factories.len()<=9000&&self.depots.len()<=300&&self.arms_sales.len()<=80&&self.factories.iter().all(|f|[f.capacity,f.produced,f.buffer].iter().all(|v|v.is_finite()&&*v>=0.)&&f.capacity>0.&&f.capacity<=200.&&["fuel","ammunition","missiles","interceptors"].contains(&f.resource.as_str()))&&self.arms_sales.iter().all(|s|[s.quantity,s.unit_price].iter().all(|v|v.is_finite()&&*v>0.))&&self.bases.iter().all(|b|b.health.is_finite()&&(0.0..=100.0).contains(&b.health))&&self.groups.iter().all(|g|[g.personnel,g.nominal,g.equipment].iter().all(|v|v.is_finite()&&*v>=0.)&&g.position.iter().all(|v|v.is_finite())&&g.progress.is_finite()&&g.route.len()<=1000&&g.organization.is_finite()&&(0.0..=1.0).contains(&g.organization)&&g.ai_plan.as_ref().is_none_or(|p|p.position.iter().all(|v|v.is_finite())&&p.review_hour>=p.decided_hour))}
 }
-pub(crate) fn equipment(branch:&str,people:f64)->f64{(people/match branch{"infantry"=>1.,"armor"=>50.,"air"=>300.,"navy"=>1500.,_=>200.}).floor()}
+pub(crate) fn equipment(branch:&str,people:f64)->f64{(people/match branch{"infantry"=>1.,"armor"=>50.,"cavalry"=>100.,"air"=>300.,"navy"=>1500.,_=>200.}).floor()}
 
 
 

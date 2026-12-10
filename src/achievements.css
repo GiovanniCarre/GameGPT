@@ -13,16 +13,79 @@
 .achievement-toast .achievement-medal{animation:achievement-spin 1s .2s ease-out both}
 @keyframes achievement-spin{from{transform:rotateY(0) scale(.6)}to{transform:rotateY(720deg) scale(1)}}
 
-.achievement-gallery{display:flex;flex-direction:column;gap:12px;min-height:0}
-.achievement-progress{display:flex;flex-direction:column;gap:7px;font-size:13px;color:color-mix(in srgb,var(--color-surface) 70%,transparent)}
-.achievement-progress strong{font:800 20px var(--font-title);color:var(--color-accent-light)}
-.achievement-progress i{display:block;height:6px;border-radius:3px;background:color-mix(in srgb,var(--color-surface) 10%,transparent);overflow:hidden}
+/* Vitrine : progression, raccourcis vers les branches, puis la carte des succès. */
+.achievement-gallery{display:flex;flex-direction:column;gap:12px;min-height:0;--ach-line:var(--color-border);--ach-gold:var(--color-accent)}
+.achievement-progress{display:flex;flex-direction:column;gap:7px;font-size:13px;color:var(--color-text-muted)}
+.achievement-progress>span{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.achievement-progress strong{font:800 20px var(--font-title);color:var(--color-accent-dark)}
+.achievement-progress i{display:block;height:6px;border-radius:3px;background:var(--color-line);overflow:hidden}
 .achievement-progress b{display:block;height:100%;border-radius:3px;background:linear-gradient(90deg,var(--color-accent-dark),var(--color-accent-light));transition:width .6s}
-.achievement-gallery ul{list-style:none;margin:0;padding:0 4px 0 0;display:flex;flex-direction:column;gap:6px;max-height:min(44vh,360px);overflow:auto;scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--color-surface) 20%,transparent) transparent}
-.achievement-gallery li{display:flex;align-items:center;gap:12px;padding:9px 11px;border-radius:var(--radius-card);border:1px solid color-mix(in srgb,var(--color-surface) 8%,transparent)}
-.achievement-gallery li .achievement-medal{width:34px;height:34px}
-.achievement-gallery li strong{display:block;font:700 13px var(--font-title)}
-.achievement-gallery li small{display:block;margin-top:2px;font-size:11px;line-height:1.4;color:color-mix(in srgb,var(--color-surface) 55%,transparent)}
-.achievement-gallery li.unlocked{border-color:color-mix(in srgb,var(--color-accent) 40%,transparent);background:color-mix(in srgb,var(--color-accent) 8%,transparent)}
-.achievement-gallery li.locked{opacity:.6}
-.achievement-gallery li.locked .achievement-medal{background:color-mix(in srgb,var(--color-surface) 12%,transparent);color:color-mix(in srgb,var(--color-surface) 50%,transparent);box-shadow:none}
+.ach-secret-count{margin-left:auto;display:inline-flex;align-items:center;gap:5px;font-size:12px}
+
+.ach-ring{flex:none;position:relative;display:grid;place-items:center;width:34px;height:34px;border-radius:50%;color:var(--color-primary);
+  background:conic-gradient(var(--ach-gold) calc(var(--p)*1%),var(--color-line) 0)}
+.ach-ring::before{content:'';position:absolute;inset:3px;border-radius:50%;background:var(--color-background)}
+.ach-ring svg{position:relative}
+.complete>.ach-ring::before,.ach-lane-head.complete .ach-ring::before{background:radial-gradient(circle at 35% 30%,var(--color-accent-light),var(--color-accent))}
+
+/* Raccourcis : une pastille par branche, fait défiler la carte jusqu’à sa ligne. */
+.ach-jump{display:flex;flex-wrap:wrap;gap:6px}
+.ach-jump button{display:inline-flex;align-items:center;gap:6px;padding:3px 10px 3px 3px;border-radius:999px;border:1px solid var(--ach-line);background:var(--color-surface);color:var(--color-primary);font:600 12px var(--font-body);cursor:pointer}
+.ach-jump button:hover,.ach-jump button:focus-visible{border-color:var(--ach-gold);outline:none}
+.ach-jump .ach-ring{width:24px;height:24px}
+.ach-jump .ach-ring::before{inset:2px}
+
+/* La carte : fond quadrillé, défilement dans les deux sens, glisser pour se déplacer. */
+.ach-map{position:relative;height:min(58vh,560px);overflow:auto;border-radius:var(--radius-card);border:1px solid var(--ach-line);cursor:grab;scrollbar-width:thin;outline:none;
+  background-color:var(--color-primary-dark);
+  background-image:linear-gradient(color-mix(in srgb,var(--color-surface) 5%,transparent) 1px,transparent 1px),linear-gradient(90deg,color-mix(in srgb,var(--color-surface) 5%,transparent) 1px,transparent 1px);
+  background-size:33px 26px;background-attachment:local}
+.ach-map.dragging{cursor:grabbing;user-select:none}
+.ach-map:focus-visible{box-shadow:0 0 0 2px var(--ach-gold)}
+.ach-lane{display:flex;width:max-content;min-width:100%;border-bottom:1px solid color-mix(in srgb,var(--color-surface) 9%,transparent)}
+.ach-lane:nth-child(even){background:color-mix(in srgb,#000 14%,transparent)}
+.ach-lane-head{position:sticky;left:0;z-index:2;flex:none;display:flex;align-items:center;gap:9px;width:150px;padding:14px 12px;box-sizing:border-box;align-self:stretch;
+  background:linear-gradient(90deg,var(--color-primary-dark) 82%,transparent);color:var(--color-surface)}
+.ach-lane-head>span:last-child{display:flex;flex-direction:column}
+.ach-lane-head strong{font:700 13px var(--font-title)}
+.ach-lane-head small{font-size:11px;color:var(--color-border)}
+.ach-lane-head .ach-ring{color:var(--color-surface)}
+.ach-lane-head .ach-ring::before{background:var(--color-primary-dark)}
+.ach-lane.mystery .ach-lane-head .ach-ring{color:var(--color-accent-light)}
+.ach-lane-board{position:relative;flex:none;margin:14px 20px 4px 4px}
+
+/* Liens entre succès : dorés une fois obtenus, pointillés tant qu’ils sont scellés. */
+.ach-links{position:absolute;inset:0;overflow:visible;pointer-events:none}
+.ach-links path{fill:none;stroke:color-mix(in srgb,var(--color-surface) 28%,transparent);stroke-width:2}
+.ach-links path.unlocked{stroke:var(--ach-gold);stroke-width:3;filter:drop-shadow(0 0 4px color-mix(in srgb,var(--color-accent) 60%,transparent))}
+.ach-links path.sealed{stroke-dasharray:4 5;stroke:color-mix(in srgb,var(--color-surface) 18%,transparent)}
+
+/* Tuiles */
+.ach-tile{position:absolute;display:flex;flex-direction:column;align-items:center;gap:6px;width:132px;padding:0;border:0;background:none;color:var(--color-surface);cursor:pointer;font:inherit}
+.ach-tile-icon{display:grid;place-items:center;width:54px;height:54px;margin-top:10px;box-sizing:border-box;border-radius:12px;transform:rotate(45deg);transition:transform .18s,box-shadow .18s;
+  background:var(--color-primary);border:2px solid color-mix(in srgb,var(--color-surface) 30%,transparent);color:var(--color-surface-muted)}
+.ach-tile-icon svg{transform:rotate(-45deg)}
+.ach-tile-name{max-width:120px;font:600 11px/1.25 var(--font-body);text-align:center;color:var(--color-surface-muted);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:6px}
+.ach-tile:hover .ach-tile-icon,.ach-tile:focus-visible .ach-tile-icon,.ach-tile.focused .ach-tile-icon{transform:rotate(45deg) scale(1.1);box-shadow:0 0 0 3px color-mix(in srgb,var(--color-surface) 25%,transparent)}
+.ach-tile:focus-visible{outline:none}
+.ach-tile.unlocked .ach-tile-icon{background:radial-gradient(circle at 35% 30%,var(--color-accent-light),var(--color-accent) 60%,var(--color-accent-dark));border-color:var(--color-accent-pale);color:var(--color-primary-dark);
+  box-shadow:0 0 16px color-mix(in srgb,var(--color-accent) 55%,transparent)}
+.ach-tile.unlocked .ach-tile-name{color:var(--color-accent-pale)}
+.ach-tile.available .ach-tile-icon{border-style:dashed;border-color:var(--color-accent-light)}
+.ach-tile.sealed{opacity:.45}
+.ach-tile.mystery .ach-tile-icon{background:repeating-linear-gradient(135deg,var(--color-primary) 0 6px,var(--color-primary-dark) 6px 12px);color:var(--color-accent-light)}
+.ach-tile.mystery .ach-tile-name{letter-spacing:3px}
+
+/* Fiche du succès survolé */
+.ach-detail{display:flex;align-items:center;gap:12px;min-height:56px;padding:8px 14px;box-sizing:border-box;border-radius:var(--radius-card);border:1px solid var(--ach-line);background:var(--color-surface)}
+.ach-detail>span:last-child{display:flex;flex-direction:column;min-width:0}
+.ach-detail strong{font:700 14px var(--font-title);color:var(--color-primary)}
+.ach-detail small{font-size:12px;line-height:1.4;color:var(--color-text-muted)}
+.ach-detail em{font-style:normal;font-size:11px;margin-top:2px;color:var(--color-accent-dark)}
+.ach-detail.unlocked{border-color:var(--ach-gold)}
+.ach-detail:not(.unlocked) .achievement-medal{background:var(--color-surface-muted);color:var(--color-text-muted);box-shadow:none}
+
+@media (max-width:720px){
+  .ach-lane-head{width:58px;padding:10px 8px}
+  .ach-lane-head>span:last-child{display:none}
+}

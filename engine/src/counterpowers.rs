@@ -9,21 +9,23 @@ pub struct Constitution {pub target:String,pub route:String,#[serde(default)]pub
 pub struct Revolt {pub id:u64,pub region_id:u32,pub name:String,pub position:[f64;2],pub started_hour:u64,pub intensity:f64,pub participants:f64,pub status:String,pub response:String,pub resolve_hour:Option<u64>,pub group:Option<u64>,pub civilians:f64,pub soldiers:f64}
 #[derive(Clone,Serialize,Deserialize)]
 #[serde(default)]
-pub struct Counterpowers {pub regime:String,pub royal_name:String,pub country_name:String,pub legitimacy:f64,pub constitution:Option<Constitution>,pub revolts:Vec<Revolt>,pub next_id:u64,pub last_revolt_hour:Option<u64>,pub last_transition_hour:Option<u64>,pub empire_started_hour:Option<u64>,pub last_royal_decision:Option<u64>,#[serde(skip)]pub regions:Vec<RegionLocation>}
-impl Default for Counterpowers{fn default()->Self{Self{regime:"republic".into(),royal_name:"".into(),country_name:"".into(),legitimacy:65.,constitution:None,revolts:vec![],next_id:1,last_revolt_hour:None,last_transition_hour:None,empire_started_hour:None,last_royal_decision:None,regions:vec![]}}}
+pub struct Counterpowers {pub regime:String,pub royal_name:String,pub country_name:String,pub legitimacy:f64,pub constitution:Option<Constitution>,pub revolts:Vec<Revolt>,pub next_id:u64,pub last_revolt_hour:Option<u64>,pub last_transition_hour:Option<u64>,pub empire_started_hour:Option<u64>,pub dictatorship_started_hour:Option<u64>,pub last_royal_decision:Option<u64>,#[serde(skip)]pub regions:Vec<RegionLocation>}
+impl Default for Counterpowers{fn default()->Self{Self{regime:"republic".into(),royal_name:"".into(),country_name:"".into(),legitimacy:65.,constitution:None,revolts:vec![],next_id:1,last_revolt_hour:None,last_transition_hour:None,empire_started_hour:None,dictatorship_started_hour:None,last_royal_decision:None,regions:vec![]}}}
+/// Une condition à remplir pour un changement de régime, affichée ✔ / ✘ dans le panneau.
+#[derive(Serialize)]
+pub struct Condition {pub label:String,pub ok:bool}
 #[derive(Deserialize)]
 #[serde(tag="kind",rename_all="snake_case",deny_unknown_fields)]
-pub enum Decision {Coup{country_name:String},RenameCountry{country_name:String},RoyalDecision{measure:String},Constitution{target:String,route:String,royal_name:String},CancelConstitution,Revolt{id:u64,response:String,group:Option<u64>}}
+pub enum Decision {Coup,ProclaimEmpire{country_name:String},RenameCountry{country_name:String},RoyalDecision{measure:String},Constitution{target:String,route:String,royal_name:String},CancelConstitution,Revolt{id:u64,response:String,group:Option<u64>}}
 impl Counterpowers {
     pub fn load_regions(&mut self,regions:&[Region]){self.regions=regions.iter().filter_map(|r|r.center.map(|position|RegionLocation{id:r.id,name:r.label(),country:r.adm0_a3.clone(),position})).collect();}
     pub fn act(&mut self,n:&mut Nation,e:&mut Economy,hour:u64,decision:Decision)->Result<String,&'static str>{match decision{
-        Decision::Coup{country_name}=>{
-            if self.regime=="empire"{return Err("Le Parlement est déjà suspendu.");}
-            let name=country_name.trim();if name.is_empty()||name.chars().count()>60||name.contains(['\n','\r']){return Err("Choisissez un nom de pays sur une ligne de 1 à 60 caractères.");}
+        Decision::Coup=>{
+            if self.autocratic(){return Err("Le pays est déjà sous un régime autoritaire.");}
             if n.institutions.ended(){return Err("Le mandat est déjà terminé.");}
-            if n.operations.groups.iter().filter(|g|g.country==e.profile.code&&g.status!="destroyed"&&g.ready_hour<=hour).map(|g|g.personnel).sum::<f64>()<1000.||n.military.policy.readiness<50.{return Err("Le coup d’État requiert 1 000 militaires disponibles et une préparation d’au moins 50 %.");}
             if self.constitution.as_ref().is_some_and(|c|c.status=="pending"){return Err("Une transition constitutionnelle est déjà en cours.");}
-            self.regime="empire".into();self.country_name=name.into();self.last_transition_hour=Some(hour);self.empire_started_hour=Some(hour);
+            if !self.coup_conditions(n,e,hour).iter().all(|c|c.ok){return Err("Toutes les conditions du coup d’État ne sont pas remplies.");}
+            self.regime="dictatorship".into();self.last_transition_hour=Some(hour);self.dictatorship_started_hour=Some(hour);self.empire_started_hour=None;
             self.legitimacy=(self.legitimacy-20.).max(0.);n.popularity=(n.popularity-15.).max(0.);n.stability=(n.stability-20.).max(0.);
             n.institutions.integrity=(n.institutions.integrity-35.).max(0.);n.institutions.liberties=(n.institutions.liberties-25.).max(0.);n.institutions.government="active".into();
             for motion in &mut n.institutions.motions{if motion.status=="pending"{motion.status="cancelled".into();}}
@@ -32,7 +34,15 @@ impl Counterpowers {
             if let Some(reform)=n.society.reform.as_mut(){if ["pending","executive_pending"].contains(&reform.status.as_str()){reform.status="withdrawn".into();}}
             if let Some(procedure)=n.political.procedure.as_mut(){if procedure.status=="pending"{procedure.status="withdrawn".into();}}
             for r in &mut n.relations{r.trust=(r.trust-10.).max(-100.);}
-            Ok(format!("Coup d’État : {name} est proclamé, le parti au pouvoir est maintenu et l’Assemblée est suspendue. Popularité −15, stabilité −20 ; manifestations et révoltes restent possibles."))
+            Ok("Coup d’État : la dictature est instaurée, le parti au pouvoir est maintenu et l’Assemblée est suspendue. Popularité −15, stabilité −20 ; manifestations et révoltes restent possibles.".into())
+        },
+        Decision::ProclaimEmpire{country_name}=>{
+            if self.regime!="dictatorship"{return Err("L’Empire ne peut être proclamé que depuis une dictature.");}
+            let name=country_name.trim();if name.is_empty()||name.chars().count()>60||name.contains(['\n','\r']){return Err("Choisissez un nom de pays sur une ligne de 1 à 60 caractères.");}
+            if !self.empire_conditions(n,e,hour).iter().all(|c|c.ok){return Err("Toutes les conditions de l’Empire ne sont pas remplies.");}
+            self.regime="empire".into();self.country_name=name.into();self.last_transition_hour=Some(hour);self.empire_started_hour=Some(hour);
+            self.legitimacy=(self.legitimacy+10.).min(100.);
+            Ok(format!("Proclamation de l’Empire : {name} est né. Légitimité +10 ; les libertés remontent progressivement au fil des années."))
         },
         Decision::RenameCountry{country_name}=>{
             if self.regime!="empire"{return Err("Le changement de nom est disponible sous le nouveau régime.");}
@@ -51,7 +61,7 @@ impl Counterpowers {
             };self.last_royal_decision=Some(hour);if self.regime=="absolute_monarchy"{n.institutions.integrity=(n.institutions.integrity-1.).max(0.);}Ok(text)
         },
         Decision::Constitution{target,route,royal_name}=>{
-            if self.regime=="empire"&&route=="parliament"{return Err("L’Assemblée est suspendue : choisissez un référendum ou un passage en force.");}
+            if self.autocratic()&&route=="parliament"{return Err("L’Assemblée est suspendue : choisissez un référendum ou un passage en force.");}
             if !["republic","constitutional_monarchy","absolute_monarchy"].contains(&target.as_str())||!["parliament","referendum","force"].contains(&route.as_str()){return Err("Choisissez un régime et une procédure de transition.");}
             if self.regime==target||self.constitution.as_ref().is_some_and(|c|c.status=="pending"){return Err("Le régime est déjà en vigueur ou une transition est en cours.");}
             if self.last_transition_hour.is_some_and(|h|hour.saturating_sub(h)<2160){return Err("Une nouvelle transition doit attendre 90 jours après la précédente décision.");}
@@ -74,7 +84,7 @@ impl Counterpowers {
                 "army"=>{let id=group.ok_or("Sélectionnez une unité d’infanterie ou de blindés.")?;let region=self.revolts[i].region_id;let position=self.revolts[i].position;
                     if n.operations.campaigns.iter().any(|c|c.active&&c.occupied.contains(&region)){return Err("Ce territoire est encore un théâtre de guerre.");}
                     if self.revolts.iter().any(|r|r.status=="active"&&r.group==Some(id)){return Err("Cette unité est déjà engagée contre une autre révolte.");}
-                    let g=n.operations.groups.iter_mut().find(|g|g.id==id&&g.country==e.profile.code&&["infantry","armor"].contains(&g.branch.as_str())&&g.personnel>=1000.&&g.status!="destroyed"&&g.ready_hour<=hour&&g.cooldown<=hour).ok_or("Unité terrestre nationale disponible d’au moins 1 000 soldats requise.")?;
+                    let g=n.operations.groups.iter_mut().find(|g|g.id==id&&g.country==e.profile.code&&crate::divisions::is_ground(&g.branch)&&g.personnel>=1000.&&g.status!="destroyed"&&g.ready_hour<=hour&&g.cooldown<=hour).ok_or("Unité terrestre nationale disponible d’au moins 1 000 soldats requise.")?;
                     g.automatic=false;g.attack_target=None;g.destination=Some(position);g.destination_region=Some(region);g.status="moving".into();self.revolts[i].group=Some(id);e.transfer(e.gdp()*0.0002);
                 },_=>return Err("Réponse inconnue.")
             }
@@ -82,13 +92,17 @@ impl Counterpowers {
         }
     }}
     pub fn tick(&mut self,n:&mut Nation,e:&mut Economy,hour:u64,dt:f64)->Vec<String>{let mut notes=vec![];if dt<=0.{return notes;}
-        self.legitimacy+=(n.popularity-self.legitimacy)*dt*0.5;
+        // Sous un régime autoritaire, les conquêtes nourrissent la légitimité (prestige militaire) :
+        // +1,5 point de cible par région étrangère tenue, plafonné à +12.
+        let glory=if self.autocratic(){(self.conquered_regions(n,&e.profile.code) as f64*1.5).min(12.)}else{0.};
+        let target=(n.popularity+glory).min(100.);
+        self.legitimacy+=(target-self.legitimacy)*dt*0.5;
         if let Some(c)=self.constitution.as_mut().filter(|c|c.status=="pending"){
             c.support=(n.popularity*0.6+self.legitimacy*0.25+n.stability*0.15-if c.target=="absolute_monarchy"{18.}else{0.}+if c.target=="republic"{5.}else{0.}).clamp(0.,100.);
             c.yes=n.parties.iter().filter(|p|p.coalition&&p.relation>=if c.target=="absolute_monarchy"{30.}else{0.}||!p.coalition&&p.relation>if c.target=="absolute_monarchy"{75.}else{55.}).map(|p|p.seats).sum();
             if hour>=c.vote_hour{let passed=match c.route.as_str(){"referendum"=>c.support>=50.,"parliament"=>c.yes>=c.threshold,_=>n.operations.personnel(&e.profile.code)>=1000.&&n.military.policy.readiness>=50.};
                 c.status=if passed{"adopted"}else{"rejected"}.into();self.last_transition_hour=Some(hour);
-                if passed{let was_empire=self.regime=="empire";self.regime=c.target.clone();self.royal_name=c.royal_name.clone();if was_empire{self.country_name.clear();n.institutions.next_election_hour=hour+35040;}let forced=c.route=="force";self.legitimacy=(c.support-if forced{25.}else{0.}).clamp(0.,100.);
+                if passed{let was_autocratic=matches!(self.regime.as_str(),"dictatorship"|"empire");self.regime=c.target.clone();self.royal_name=c.royal_name.clone();if was_autocratic{self.country_name.clear();self.dictatorship_started_hour=None;self.empire_started_hour=None;n.institutions.next_election_hour=hour+35040;}let forced=c.route=="force";self.legitimacy=(c.support-if forced{25.}else{0.}).clamp(0.,100.);
                     if forced{n.institutions.integrity=(n.institutions.integrity-35.).max(0.);n.institutions.liberties=(n.institutions.liberties-30.).max(0.);n.stability=(n.stability-25.).max(0.);for r in &mut n.relations{r.trust=(r.trust-20.).max(-100.);}}
                     if self.regime=="absolute_monarchy"{n.institutions.liberties=(n.institutions.liberties-25.).max(0.);n.institutions.integrity=(n.institutions.integrity-20.).max(0.);n.stability=(n.stability-10.).max(0.);for p in &mut n.parties{if !p.coalition{p.relation=(p.relation-30.).max(-100.);}}}
                     notes.push(format!("Transition constitutionnelle adoptée : {}. {}",self.regime,if forced{"Passage en force : intégrité −35, libertés −30, stabilité −25 et relations extérieures −20."}else{"Le titre du chef de l’État change ; les votes et contre-pouvoirs continuent de produire leurs conséquences."}));
@@ -126,6 +140,37 @@ impl Counterpowers {
         if self.revolts.len()>=40{if let Some(i)=self.revolts.iter().position(|r|r.status!="active"){self.revolts.remove(i);}}
         self.revolts.push(Revolt{id:self.next_id,region_id:r.id,name:r.name,position:r.position,started_hour:hour,intensity:risk.clamp(35.,90.),participants:(n.demography.population*0.0005*risk/50.).clamp(100.,100000.),status:"active".into(),response:"".into(),resolve_hour:None,group:None,civilians:0.,soldiers:0.});self.next_id+=1;self.last_revolt_hour=Some(hour);
     }
-    pub fn valid(&self)->bool{["republic","constitutional_monarchy","absolute_monarchy","empire"].contains(&self.regime.as_str())&&self.legitimacy.is_finite()&&self.revolts.len()<=40&&self.revolts.iter().all(|r|[r.intensity,r.participants,r.civilians,r.soldiers].iter().all(|v|v.is_finite()&&*v>=0.))}
+    /// Dictature et Empire : l’Assemblée est suspendue et l’exécutif décide seul.
+    pub fn autocratic(&self)->bool{matches!(self.regime.as_str(),"dictatorship"|"empire")}
+    /// République ou monarchie → Dictature : armée prête, peuple qui suit, pouvoir installé.
+    pub fn coup_conditions(&self,n:&Nation,e:&Economy,hour:u64)->Vec<Condition>{
+        let troops=n.operations.groups.iter().filter(|g|g.country==e.profile.code&&g.status!="destroyed"&&g.ready_hour<=hour).map(|g|g.personnel).sum::<f64>();
+        let readiness=n.military.policy.readiness;let days=hour/24;
+        vec![
+            Condition{label:format!("Armée prête : 1 000 soldats disponibles ({troops:.0}) et préparation ≥ 50 % ({readiness:.0} %)"),ok:troops>=1000.&&readiness>=50.},
+            Condition{label:format!("Le peuple suit : popularité ≥ 40 % ({:.0} %)",n.popularity),ok:n.popularity>=40.},
+            Condition{label:format!("Pouvoir installé : 30 jours au pouvoir ({days} j)"),ok:days>=30},
+        ]
+    }
+    /// Dictature → Empire : régime tenu, légitimité, conquêtes.
+    pub fn empire_conditions(&self,n:&Nation,e:&Economy,hour:u64)->Vec<Condition>{
+        let days=if self.regime=="dictatorship"{self.dictatorship_started_hour.map_or(0,|h|hour.saturating_sub(h)/24)}else{0};
+        let conquered=self.conquered_regions(n,&e.profile.code);
+        vec![
+            Condition{label:format!("Régime solide : 90 jours de dictature ({days} j)"),ok:days>=90},
+            Condition{label:format!("Légitimité ≥ 50 ({:.0})",self.legitimacy),ok:self.legitimacy>=50.},
+            Condition{label:format!("Conquête : 3 régions étrangères contrôlées ({conquered})"),ok:conquered>=3},
+        ]
+    }
+    /// Régions étrangères tenues par le pays : occupées ou annexées. L’annexion réécrit `original`
+    /// et la purge d’un pays entièrement annexé efface ses traces ; on se fie donc au pays d’origine
+    /// de l’atlas, puis aux contrôles restants pour les régions absentes de l’atlas.
+    pub fn conquered_regions(&self,n:&Nation,code:&str)->usize{
+        let mut ids=std::collections::BTreeSet::new();
+        for r in self.regions.iter().filter(|r|r.country!=code){if n.controls.iter().any(|c|c.region_id==r.id&&c.owner==code){ids.insert(r.id);}}
+        for c in n.controls.iter().filter(|c|c.owner==code&&c.original!=code){ids.insert(c.region_id);}
+        ids.len()
+    }
+    pub fn valid(&self)->bool{["republic","constitutional_monarchy","absolute_monarchy","dictatorship","empire"].contains(&self.regime.as_str())&&self.legitimacy.is_finite()&&self.revolts.len()<=40&&self.revolts.iter().all(|r|[r.intensity,r.participants,r.civilians,r.soldiers].iter().all(|v|v.is_finite()&&*v>=0.))}
 }
 impl Nation{pub fn refresh_counterpowers(&mut self,e:&mut Economy,hour:u64,dt:f64){let mut state=std::mem::take(&mut self.counterpowers);let notes=state.tick(self,e,hour,dt);self.counterpowers=state;for note in notes{self.log(hour,"constitution",note);}}}

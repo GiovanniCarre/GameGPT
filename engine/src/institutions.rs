@@ -61,7 +61,7 @@ impl Institutions{
     }
     pub fn act(&mut self,n:&mut Nation,e:&mut Economy,hour:u64,decision:Decision)->Result<String,&'static str>{
         self.initialize(hour);if self.ended(){return Err("Votre mandat a pris fin. Commencez une nouvelle partie depuis le menu.");}
-        if n.counterpowers.regime=="empire"&&matches!(&decision,Decision::Confidence|Decision::Censure{..}|Decision::Removal{..}|Decision::FormGovernment{..}|Decision::NegotiateSupport{..}|Decision::Dissolve){return Err("L’Assemblée et les scrutins parlementaires sont suspendus.");}
+        if n.counterpowers.autocratic()&&matches!(&decision,Decision::Confidence|Decision::Censure{..}|Decision::Removal{..}|Decision::FormGovernment{..}|Decision::NegotiateSupport{..}|Decision::Dissolve){return Err("L’Assemblée et les scrutins parlementaires sont suspendus.");}
         match decision{
             Decision::NegotiateSupport{party}=>{
                 if self.negotiations.iter().any(|(id,h)|id==&party&&hour.saturating_sub(*h)<24){return Err("Ce groupe participe déjà à une négociation. Attendez 24 heures de jeu avant un nouvel entretien.");}
@@ -111,6 +111,7 @@ impl Institutions{
         self.initialize(hour);let mut notes=vec![];if self.ended(){return notes;}
         if self.emergency_until.is_some_and(|h|hour>=h){self.emergency_until=None;notes.push("L’état d’urgence expire ; les restrictions cessent.".into());}
         let empire=n.counterpowers.regime=="empire";
+        let autocratic=n.counterpowers.autocratic();
         let emergency=self.emergency_until.is_some_and(|h|h>hour);
         let oversight=self.oversight_until.is_some_and(|h|h>hour);
         self.integrity=(self.integrity+(if emergency{-dt*180.}else{dt*6.})+(if oversight{dt*18.}else{0.})).clamp(0.,100.);
@@ -121,10 +122,10 @@ impl Institutions{
             let start=*n.counterpowers.empire_started_hour.get_or_insert(fallback);
             let progress=(hour.saturating_sub(start) as f64/43_800.).clamp(0.,1.);
             35.+45.*progress
-        }else{100.};
+        }else if autocratic{35.}else{100.};
         let target=if emergency{normal_liberties.min(55.)}else{normal_liberties};
         self.liberties+=(target-self.liberties)*dt*4.;
-        if empire{return notes;}
+        if autocratic{return notes;}
         if let Some(index)=self.motions.iter().position(|m|m.status=="pending"&&hour>=m.vote_hour){
             let kind=self.motions[index].kind.clone();let mut yes=0;let mut voters=vec![];
             for party in &n.parties{
@@ -144,7 +145,7 @@ impl Institutions{
         if self.ended(){return notes;}
         if let Some(index)=self.elections.iter().position(|v|v.status=="campaign"&&hour>=v.vote_hour){
             let total=n.parties.iter().map(|p|p.seats).sum::<u32>();let mut weights=vec![];
-            for party in &n.parties{let base=match party.id.as_str(){"civic"=>40.,"social"=>28.,"territory"=>20.,_=>12.};let ruling=if party.coalition{(n.popularity-50.)*0.8}else{(50.-n.popularity)*0.3};let agenda=match party.id.as_str(){"social"=>(e.unemployment-8.).max(0.),"territory"=>(100.-self.liberties)*0.1,"green"=>n.energy.shortage*10.,_=>0.};weights.push((base+ruling+party.relation*0.04+agenda).max(2.));}
+            for party in &n.parties{let base=match party.id.as_str(){"civic"=>40.,"social"=>28.,"territory"=>20.,_=>12.};let ruling=if party.coalition{(n.popularity-50.)*0.8}else{(50.-n.popularity)*0.3};let agenda=match party.id.as_str(){"social"=>(e.unemployment-8.).max(0.),"territory"=>(100.-self.liberties)*0.1,_=>0.};weights.push((base+ruling+party.relation*0.04+agenda).max(2.));}
             let sum=weights.iter().sum::<f64>();let mut assigned=0;let count=n.parties.len();let mut results=vec![];
             for (i,party) in n.parties.iter_mut().enumerate(){party.seats=if i+1==count{total-assigned}else{(f64::from(total)*weights[i]/sum).floor() as u32};assigned+=party.seats;results.push((party.id.clone(),party.seats));if party.coalition&&party.relation<0.{party.coalition=false;}}
             self.elections[index].status="completed".into();self.elections[index].results=results;self.next_election_hour=hour+35040;self.government="caretaker".into();
