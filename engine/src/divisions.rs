@@ -259,7 +259,7 @@ impl Operations {
         // Armées sans aucune division en vie : dissoutes.
         let living:HashSet<u64>=self.groups.iter().filter(|g|g.status!="destroyed").filter_map(|g|g.army).collect();
         self.armies.retain(|a|living.contains(&a.id));
-        let busy:HashSet<u64>=self.missions.iter().filter(|m|m.status=="pending").flat_map(|m|[m.group,if m.target_kind=="group"{m.target_id}else{0}]).chain(n.counterpowers.revolts.iter().filter_map(|r|r.group)).collect();
+        let busy:HashSet<u64>=self.missions.iter().filter(|m|m.status=="pending").flat_map(|m|[m.group,if m.target_kind=="group"{m.target_id}else{0}]).chain(n.counterpowers.revolts.iter().filter_map(|r|r.group)).chain(self.garrison_held()).collect();
         // Découpage : une formation trop grande devient plusieurs divisions dans la même zone et la même armée.
         let mut i=0;
         while i<self.groups.len(){
@@ -862,7 +862,8 @@ impl Operations {
             let Some(from)=self.armies[k].reinforce_from else{continue;};
             let (id,country)=(self.armies[k].id,self.armies[k].country.clone());
             let mut next=from;
-            for g in self.groups.iter_mut().filter(|g|g.id>=from&&g.country==country&&g.army.is_none()&&g.status!="destroyed"&&is_ground(&g.branch)&&!self.force_plan.garrisons.contains_key(&g.id)){g.army=Some(id);g.automatic=true;next=next.max(g.id+1);}
+            let held=self.garrison_held();
+            for g in self.groups.iter_mut().filter(|g|g.id>=from&&g.country==country&&g.army.is_none()&&g.status!="destroyed"&&is_ground(&g.branch)&&!self.force_plan.garrisons.contains_key(&g.id)&&!held.contains(&g.id)){g.army=Some(id);g.automatic=true;next=next.max(g.id+1);}
             self.armies[k].reinforce_from=Some(next);
         }
     }

@@ -7,11 +7,14 @@
 //! zone et les combattent depuis cette zone ou une zone voisine. Sans renforts en route ni
 //! divisions au contact pendant 48 heures, ils libèrent la province occupée (ou, chez nous,
 //! minent stabilité et popularité chaque jour).
+use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 use crate::{divisions::{Controllers, is_ground}, economy::Economy, nation::Nation, operations::{Group, Operations, Point, distance}};
 
 #[derive(Clone, Serialize, Deserialize)]
-pub struct Insurgency { pub region_id: u32, pub name: String, pub original: String, pub resistance: f64, pub garrison: f64, pub since: u64 }
+pub struct Insurgency { pub region_id: u32, pub name: String, pub original: String, pub resistance: f64, pub garrison: f64, pub since: u64,
+    /// Divisions envoyées en garnison ; elles suivent la province si elle est annexée.
+    #[serde(default)] pub garrison_ids: Vec<u64> }
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Rebels {
@@ -131,8 +134,10 @@ impl Operations {
         let initial = (55. + damage * 30. + occupation * 0.3).clamp(30., 100.);
         let withheld = (output * INTEGRATION_OUTPUT_LOSS * initial / 100.).max(0.);
         e.real_gdp = (e.real_gdp - withheld).max(1.);
+        // La garnison d'occupation reste sur place et devient celle de l'intégration.
+        let inherited = self.insurgencies.iter_mut().find(|v| v.region_id == region).map(|v| std::mem::take(&mut v.garrison_ids)).unwrap_or_default();
         self.integrations.retain(|v| v.region_id != region);
-        self.integrations.push(Integration { region_id: region, name, original, since: hour, resistance: initial, initial, population: population.max(0.), output: output.max(0.), withheld, garrison_ids: vec![] });
+        self.integrations.push(Integration { region_id: region, name, original, since: hour, resistance: initial, initial, population: population.max(0.), output: output.max(0.), withheld, garrison_ids: inherited });
     }
 
     /// Garnison exigée par la résistance de toutes les provinces annexées.
@@ -143,50 +148,77 @@ impl Operations {
     fn garrison_in(&self, country: &str, region: u32, hour: u64) -> f64 {
         self.divisions_where(country, hour, &|g: &Group| g.region_id == region).iter().map(|&j| self.groups[j].personnel).sum()
     }
-    /// Chaque jour : des divisions libres (hors armée, sans ordre) rejoignent les provinces annexées
-    /// dont la garnison est insuffisante, la plus démunie d'abord, et y restent jusqu'à l'intégration.
+    /// Divisions affectées en garnison, dans les provinces occupées comme dans les provinces annexées.
+    pub(crate) fn garrison_held(&self) -> HashSet<u64> {
+        self.integrations.iter().flat_map(|v| v.garrison_ids.iter().copied()).chain(self.insurgencies.iter().flat_map(|v| v.garrison_ids.iter().copied())).collect()
+    }
+    /// Zone de la province tenue par le joueur, où la garnison se poste.
+    fn post_zone(&self, control: &Controllers, player: &str, region: u32) -> Option<u32> {
+        let zones = self.province_zones.get(&region)?;
+        let main = self.main_zone(region).filter(|z| control.get(z).is_some_and(|c| c == player));
+        main.or_else(|| zones.iter().copied().find(|z| control.get(z).is_some_and(|c| c == player)))
+    }
+    /// Chaque jour : chaque province occupée ou annexée dont la garnison est insuffisante reçoit la division
+    /// disponible la plus proche, où qu'elle soit. En guerre, une division d'armée peut être détachée sur place
+    /// (l'armée en garde au moins deux) : pas de retour à la base. La garnison reste jusqu'à la fin de la
+    /// résistance, et passe d'elle-même de l'occupation à l'annexion.
     fn dispatch_garrisons(&mut self, n: &Nation, player: &str, hour: u64) {
-        // Une division détruite, absorbée ou passée dans une armée n'est plus une garnison.
-        let alive: Vec<u64> = self.groups.iter().filter(|g| g.status != "destroyed" && g.army.is_none()).map(|g| g.id).collect();
-        for v in self.integrations.iter_mut() { v.garrison_ids.retain(|id| alive.contains(id)); }
         let control = self.controllers(n);
-        // Garnison affectée qui n'est ni sur place ni en route (ordre annulé) : nouvel ordre ; sans itinéraire, transfert direct.
-        for i in 0..self.integrations.len() {
-            let region = self.integrations[i].region_id;
-            let Some(zone) = self.province_zones.get(&region).and_then(|zones| zones.iter().copied().find(|z| control.get(z).is_some_and(|c| c == player))) else { continue };
-            for id in self.integrations[i].garrison_ids.clone() {
+        let usable = |g: &Group| g.country == player && is_ground(&g.branch) && g.status != "destroyed" && g.status != "at_sea" && g.personnel >= 1.;
+        // Une division détruite, partie en mer ou versée dans une armée par le joueur n'est plus une garnison.
+        let keep: HashSet<u64> = self.groups.iter().filter(|g| usable(g) && g.army.is_none() && self.landing_phase(g.id).is_none()).map(|g| g.id).collect();
+        for v in self.integrations.iter_mut() { v.garrison_ids.retain(|id| keep.contains(id)); }
+        for v in self.insurgencies.iter_mut() { v.garrison_ids.retain(|id| keep.contains(id)); }
+        // Postes à tenir : (annexée, index, province, effectif exigé).
+        let posts: Vec<(bool, usize, u32, f64)> = self.integrations.iter().enumerate().map(|(i, v)| (true, i, v.region_id, garrison_need(v)))
+            .chain(self.insurgencies.iter().enumerate().map(|(i, v)| (false, i, v.region_id, FULL_GARRISON))).collect();
+        let ids_of = |ops: &Operations, annexed: bool, i: usize| if annexed { ops.integrations[i].garrison_ids.clone() } else { ops.insurgencies[i].garrison_ids.clone() };
+        // Garnison affectée qui n'est ni sur place ni en route : nouvel ordre ; sans itinéraire, transfert direct.
+        for &(annexed, i, region, _) in &posts {
+            let Some(zone) = self.post_zone(&control, player, region) else { continue };
+            for id in ids_of(self, annexed, i) {
                 let Some(j) = self.groups.iter().position(|g| g.id == id) else { continue };
                 let g = &self.groups[j];
-                if g.region_id == region || !g.route.is_empty() || g.attack_zone.is_some() || g.ready_hour > hour { continue; }
+                if g.region_id == region || (!g.route.is_empty() && g.destination_region == Some(region)) || g.attack_zone.is_some() || g.ready_hour > hour { continue; }
                 if self.order_division(&control, j, zone).is_err() { self.place(j, zone); self.clear_division_order(j); }
                 self.groups[j].automatic = false;
             }
         }
-        let mut order: Vec<(usize, f64)> = (0..self.integrations.len()).map(|i| {
-            let v = &self.integrations[i];
-            let assigned: f64 = v.garrison_ids.iter().filter_map(|id| self.groups.iter().find(|g| g.id == *id)).map(|g| g.personnel).sum();
-            let others = self.garrison_in(player, v.region_id, hour) - v.garrison_ids.iter().filter_map(|id| self.groups.iter().find(|g| g.id == *id && g.region_id == v.region_id)).map(|g| g.personnel).sum::<f64>();
-            (i, garrison_need(v) - assigned - others.max(0.))
-        }).filter(|(_, deficit)| *deficit > 1000.).collect();
-        order.sort_by(|a, b| b.1.total_cmp(&a.1));
-        let mut skip: Vec<u64> = self.integrations.iter().flat_map(|v| v.garrison_ids.iter().copied()).collect();
-        for (i, mut deficit) in order {
-            let region = self.integrations[i].region_id;
-            let Some(zone) = self.province_zones.get(&region).and_then(|zones| zones.iter().copied().find(|z| control.get(z).is_some_and(|c| c == player))) else { continue };
+        let mut army_size = HashMap::<u64, usize>::new();
+        for g in self.groups.iter().filter(|g| usable(g)) { if let Some(a) = g.army { *army_size.entry(a).or_default() += 1; } }
+        let mut deficits: Vec<(bool, usize, u32, f64)> = posts.iter().map(|&(annexed, i, region, need)| {
+            let ids = ids_of(self, annexed, i);
+            let assigned: f64 = ids.iter().filter_map(|id| self.groups.iter().find(|g| g.id == *id)).map(|g| g.personnel).sum();
+            let here: f64 = ids.iter().filter_map(|id| self.groups.iter().find(|g| g.id == *id && g.region_id == region)).map(|g| g.personnel).sum();
+            // Les autres divisions déjà présentes comptent aussi.
+            let others = (self.garrison_in(player, region, hour) - here).max(0.);
+            (annexed, i, region, need - assigned - others)
+        }).filter(|v| v.3 > 1000.).collect();
+        deficits.sort_by(|a, b| b.3.total_cmp(&a.3).then(a.2.cmp(&b.2)));
+        let mut skip: HashSet<u64> = self.garrison_held();
+        skip.extend(self.rebels.iter().filter(|r| r.status == "active").flat_map(|r| r.assigned.iter().copied()));
+        skip.extend(n.counterpowers.revolts.iter().filter(|r| r.status == "active").filter_map(|r| r.group));
+        for (annexed, i, region, mut deficit) in deficits {
+            let Some(zone) = self.post_zone(&control, player, region) else { continue };
             let Some(goal) = self.anchor(zone) else { continue };
             while deficit > 0. {
                 let candidate = self.groups.iter().enumerate()
-                    // Divisions libres : hors armée, sans ordre en cours (y compris celles laissées sans ordre après une dissolution d'armée).
-                    .filter(|(_, g)| g.country == player && is_ground(&g.branch) && g.status == "ready" && g.army.is_none() && g.ready_hour <= hour && g.destination_zone.is_none()
-                        && g.route.is_empty() && g.attack_zone.is_none() && g.personnel > 0. && !skip.contains(&g.id))
-                    .min_by(|(_, a), (_, b)| distance(a.position, goal).total_cmp(&distance(b.position, goal))).map(|(j, _)| j);
-                let Some(j) = candidate else { return };
+                    .filter(|(_, g)| usable(g) && g.ready_hour <= hour && g.personnel >= 1000. && g.attack_zone.is_none() && !skip.contains(&g.id)
+                        && self.landing_phase(g.id).is_none()
+                        && match g.army { None => g.automatic || (g.route.is_empty() && g.destination_zone.is_none()), Some(a) => army_size.get(&a).copied().unwrap_or(0) > 2 })
+                    // Les divisions libres d'abord ; une division d'armée doit être nettement plus proche pour être détachée.
+                    .min_by(|(_, a), (_, b)| {
+                        let score = |g: &Group| distance(g.position, goal) + if g.army.is_some() { 400. } else { 0. };
+                        score(a).total_cmp(&score(b)).then(a.id.cmp(&b.id))
+                    }).map(|(j, _)| j);
+                let Some(j) = candidate else { break };
                 let id = self.groups[j].id;
-                skip.push(id);
-                // Aucun itinéraire terrestre (île, territoire coupé) : on essaie la division suivante.
+                skip.insert(id);
+                if let Some(a) = self.groups[j].army { if let Some(k) = army_size.get_mut(&a) { *k -= 1; } self.groups[j].army = None; }
+                // Aucun itinéraire terrestre (île, territoire coupé) : transfert direct.
                 if self.groups[j].zone_id != zone && self.order_division(&control, j, zone).is_err() { self.place(j, zone); self.clear_division_order(j); }
                 self.groups[j].automatic = false;
-                self.integrations[i].garrison_ids.push(id);
+                if annexed { self.integrations[i].garrison_ids.push(id); } else { self.insurgencies[i].garrison_ids.push(id); }
                 deficit -= self.groups[j].personnel;
             }
         }
@@ -204,8 +236,9 @@ impl Operations {
         let lost: Vec<u64> = self.integrations.iter().filter(|v| !n.controls.iter().any(|c| c.region_id == v.region_id && c.owner == player && !c.occupied)).flat_map(|v| v.garrison_ids.clone()).collect();
         self.release_garrisons(&lost);
         self.integrations.retain(|v| n.controls.iter().any(|c| c.region_id == v.region_id && c.owner == player && !c.occupied));
-        if hour % 24 == 0 { self.dispatch_garrisons(n, &player, hour); }
-        if hour % MONTH != 0 { return; }
+        // Mise à jour quotidienne : la résistance baisse (ou remonte) un peu chaque jour.
+        if hour % 24 != 0 { return; }
+        let day = 24. / MONTH as f64;
         let mut short = (0., 0_usize);
         for i in 0..self.integrations.len() {
             let region = self.integrations[i].region_id;
@@ -216,7 +249,7 @@ impl Operations {
             let v = &mut self.integrations[i];
             // Sans garnison la résistance remonte d'un demi-pas par mois ; tenue, elle baisse d'un pas ; au double, d'un pas et demi.
             let factor = if coverage < 1. { 1.5 * coverage - 0.5 } else { 1. + 0.5 * (coverage - 1.).min(1.) };
-            let step = v.initial / INTEGRATION_MONTHS * factor;
+            let step = v.initial / INTEGRATION_MONTHS * factor * day;
             let expired = hour.saturating_sub(v.since) >= MONTH * INTEGRATION_MONTHS as u64 && coverage >= 1.;
             v.resistance = if expired { 0. } else { (v.resistance - step).clamp(0., 100.) };
             if coverage < 1. { short.0 += need - garrison; short.1 += 1; }
@@ -226,7 +259,7 @@ impl Operations {
             v.withheld = target;
             e.real_gdp = (e.real_gdp + release).max(1.);
         }
-        if short.1 > 0 { self.report(hour, None, &player, format!("Garnisons insuffisantes dans {} province(s) annexée(s) : il manque {:.0} soldats sur place. La résistance y remonte ; recrutez ou libérez des divisions hors armée, elles s’y rendent automatiquement.", short.1, short.0)); }
+        if short.1 > 0 && hour % MONTH == 0 { self.report(hour, None, &player, format!("Garnisons insuffisantes dans {} province(s) annexée(s) : il manque {:.0} soldats sur place. La résistance y baisse mal ; recrutez des divisions : la plus proche s’y rend d’elle-même, détachée de son armée si besoin.", short.1, short.0)); }
         let freed: Vec<u64> = self.integrations.iter().filter(|v| v.resistance <= 0.).flat_map(|v| v.garrison_ids.clone()).collect();
         self.release_garrisons(&freed);
         let done: Vec<String> = self.integrations.iter().filter(|v| v.resistance <= 0.).map(|v| v.name.clone()).collect();
@@ -240,7 +273,9 @@ impl Operations {
         self.tick_integration(n, e, hour);
         // 1. Résistance des provinces que nous occupons.
         let occupied: Vec<(u32, String, String)> = n.controls.iter().filter(|c| c.occupied && c.owner == player && c.original != player).map(|c| (c.region_id, c.name.clone(), c.original.clone())).collect();
+        let ended: Vec<u64> = self.insurgencies.iter().filter(|v| !occupied.iter().any(|(id, _, _)| *id == v.region_id)).flat_map(|v| v.garrison_ids.clone()).collect();
         self.insurgencies.retain(|v| occupied.iter().any(|(id, _, _)| *id == v.region_id));
+        if !ended.is_empty() { let held = self.garrison_held(); let free: Vec<u64> = ended.into_iter().filter(|id| !held.contains(id)).collect(); self.release_garrisons(&free); }
         for (region, name, original) in occupied {
             let Some(anchor) = self.province_anchor(region) else { continue };
             let garrison: f64 = self.divisions_where(&player, hour, &|g: &Group| g.region_id == region).iter().map(|&i| self.groups[i].personnel).sum();
@@ -252,7 +287,7 @@ impl Operations {
             let suppression = (garrison / FULL_GARRISON).min(1.5) * 0.6;
             let entry = match self.insurgencies.iter().position(|v| v.region_id == region) {
                 Some(i) => i,
-                None => { self.insurgencies.push(Insurgency { region_id: region, name: name.clone(), original: original.clone(), resistance: 10., garrison: 0., since: hour }); self.insurgencies.len() - 1 }
+                None => { self.insurgencies.push(Insurgency { region_id: region, name: name.clone(), original: original.clone(), resistance: 10., garrison: 0., since: hour, garrison_ids: vec![] }); self.insurgencies.len() - 1 }
             };
             let v = &mut self.insurgencies[entry];
             v.garrison = garrison;
@@ -264,6 +299,7 @@ impl Operations {
                 self.report(hour, None, &player, format!("Insurrection en {name} : {fighters:.0} combattants prennent les armes contre notre occupation. Des divisions partent d’elles-mêmes les combattre ; sans elles, la province serait perdue en 48 heures."));
             }
         }
+        if hour % 24 == 0 { self.dispatch_garrisons(n, &player, hour); }
         // 2. Révoltes intérieures sans réponse : elles s’arment.
         let neglected: Vec<(u64, u32, String, Point, f64)> = n.counterpowers.revolts.iter()
             .filter(|r| r.status == "active" && r.intensity >= 90. && r.resolve_hour.is_none() && r.group.is_none() && hour.saturating_sub(r.started_hour) >= 72)
