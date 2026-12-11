@@ -31,6 +31,11 @@ impl Operations {
             self.report(hour,None,code,format!("Démobilisation progressive : {:.0} militaires retournent à la vie civile après la guerre.",reduction));
         }
     }
+    /// Les deux pays se touchent-ils par la terre ? Provinces selon leur propriétaire actuel (annexions comprises).
+    pub(crate) fn land_border(&self,n:&Nation,a:&str,b:&str)->bool{
+        let owner=|id:u32|n.controls.iter().find(|c|c.region_id==id).map(|c|c.owner.as_str()).or_else(||self.region_weights.iter().find(|r|r.region_id==id).map(|r|r.country.as_str()));
+        self.region_neighbors.iter().any(|&(x,y)|{let (p,q)=(owner(x),owner(y));(p==Some(a)&&q==Some(b))||(p==Some(b)&&q==Some(a))})
+    }
     pub(crate) fn command_state(&mut self,country:&str)->Option<usize>{
         if let Some(i)=self.ai_countries.iter().position(|v|v.country==country){return Some(i);}
         if self.ai_countries.len()>=300{return None;}
@@ -71,6 +76,14 @@ impl Operations {
             let menaced=!war&&facing>=20_000.&&facing>own*0.8;
             let emergency=war&&(occupation>=0.25||worst_score<=-50.||lost_share>=0.5||outmatched);
             let threatened=(war&&(occupation>=0.05||worst_score<=-20.||lost_share>=0.25||menace>own*1.2))||menaced;
+            // Voisin dangereux : en paix, un pays frontalier du joueur se réarme quand le joueur s'agrandit
+            // (annexions en cours d'intégration ou guerre) et que son armée de terre l'écrase, même sans armée tournée vers lui.
+            // L'effort suit ses dépenses publiques : un État qui dépense peu se réarme moins, un État dépensier davantage.
+            let player=e.profile.code.as_str();
+            let player_ground:f64=self.groups.iter().filter(|g|g.country==player&&g.status!="destroyed"&&crate::divisions::is_ground(&g.branch)).map(|g|g.personnel).sum();
+            let expanding=!self.integrations.is_empty()||self.campaigns.iter().any(|c|c.active&&(c.a==player||c.b==player));
+            let effort=(r.spending_ratio/40.).clamp(0.4,1.4);
+            let wary=!war&&code!=player&&expanding&&player_ground>own*1.5&&self.land_border(n,&code,player);
             let strategy=n.world.governments.iter().find(|g|g.code==code).map(|g|g.strategy.as_str()).unwrap_or("fiscal");
             // After restructuring, access to military funding recovers gradually
             // over the same two years as the sovereign risk premium.
@@ -78,7 +91,7 @@ impl Operations {
                 .map(|f|1.-0.6*((f.penalty_until-hour) as f64/17_520.).clamp(0.,1.))
                 .unwrap_or(1.);
             // Un pays envahi finance sa défense sans le frein du temps de guerre ordinaire.
-            let mut budget=r.gdp*(if emergency{0.0015}else if threatened{0.0008}else if war{0.00025}else if strategy=="military"{0.00012}else{0.00006})*(if r.debt/r.gdp>1.3{0.35}else{1.})*recovery*(1.-occupation).clamp(0.,1.)*(if threatened{1.}else if war{0.3}else{1.});let initial=budget;
+            let mut budget=r.gdp*(if emergency{0.0015}else if threatened{0.0008}else if war{0.00025}else if wary{0.0004*effort}else if strategy=="military"{0.00012}else{0.00006})*(if r.debt/r.gdp>1.3{0.35}else{1.})*recovery*(1.-occupation).clamp(0.,1.)*(if threatened{1.}else if war{0.3}else{1.});let initial=budget;
             // Envahi : les hommes passent avant les missiles, qui n'ont droit qu'à une petite part du budget.
             let missile_share=if threatened{0.15}else{0.6};
             let base=self.bases.iter().filter(|b|b.country==code&&b.health>0.&&b.ready_hour<=hour&&n.controls.iter().find(|v|v.region_id==b.region_id).is_none_or(|v|v.owner==code)).max_by(|a,b|a.health.total_cmp(&b.health)).cloned();
@@ -102,11 +115,13 @@ impl Operations {
                 if let Some(b)=self.bases.iter_mut().find(|b|b.id==base.id){let repair=(100.-b.health).min(budget/5.).min(10.);b.health+=repair;budget-=repair*5.;}
                 budget+=protected;
                 // Urgence et menace d'abord : sinon la simple guerre masquerait ces cas.
-                let interval=if threatened||defending{168}else{720};
+                let interval=if threatened||defending{168}else if wary{336}else{720};
                 let recruit_due=self.ai_countries[index].last_recruit.is_none_or(|h|hour.saturating_sub(h)>=interval);
                 let trained=self.groups.iter().filter(|g|g.country==code&&g.status!="destroyed").map(|g|g.personnel).sum::<f64>();
                 // Face à une menace, l'objectif suit la force adverse : la parité en guerre, 70 % en paix armée.
-                let ideal=(self.baseline(&code,r.population)*if emergency{2.5}else if threatened{2.0}else if war{4./3.}else{1.}).max(menace*if war{1.}else if menaced{0.7}else{0.}).max(attacking_personnel);
+                let ideal=(self.baseline(&code,r.population)*if emergency{2.5}else if threatened{2.0}else if war{4./3.}else{1.}).max(menace*if war{1.}else if menaced{0.7}else{0.}).max(attacking_personnel)
+                    // Réarmement préventif : jusqu'à environ 30 % de l'armée de terre du voisin, selon l'effort budgétaire.
+                    .max(if wary{player_ground*0.3*effort}else{0.});
                 let available_population=r.population*(1.-occupation);
                 let room=(available_population*0.03-trained).min(self.army_ceiling(&code,hour)-trained).max(0.);
                 let country_count=self.groups.iter().filter(|g|g.country==code&&g.status!="destroyed").count();
@@ -134,7 +149,7 @@ impl Operations {
                         let formation=if emergency{336}else if threatened{504}else{720};
                         for _ in 0..parts{let unit_people=people/parts as f64;let id=self.id();let ordinal=self.groups.iter().filter(|g|g.country==code&&g.branch==branch).count()+1;let name=if ground{crate::divisions::division_name(branch,ordinal)}else{format!("Renfort {} #{id}",code)};self.groups.push(Group{id,country:code.clone(),name,branch:branch.into(),personnel:unit_people,nominal:unit_people,equipment:equipment(branch,unit_people),position:spawn,destination:None,destination_region:None,base_id:base.id,automatic:true,ready_hour:hour+formation,cooldown:hour,status:"training".into(),attack_target:None,stationed_since:None,movement_history:vec![],organization:if emergency{0.6}else if threatened{0.8}else{1.},ai_plan:None,region_id:spawn_region,route:vec![],progress:0.,attack_zone:None,zone_id:0,destination_zone:None,army:None});}
                         budget-=people*price;self.ai_countries[index].last_recruit=Some(hour);
-                        if emergency||threatened{self.report(hour,None,&code,format!("Mobilisation {} : {:.0} militaires en formation, disponibles dans {} jours. Coût {:.1} millions {} ; effectifs limités par les bases, la population et le budget.",if emergency{"d’urgence"}else{"renforcée"},people,formation/24,people*price,r.currency));}
+                        if emergency||threatened||wary{self.report(hour,None,&code,format!("Mobilisation {} : {:.0} militaires en formation, disponibles dans {} jours. Coût {:.1} millions {} ; effectifs limités par les bases, la population et le budget.",if emergency{"d’urgence"}else if threatened{"renforcée"}else{"préventive face à un voisin qui s'agrandit"},people,formation/24,people*price,r.currency));}
                     }
                 }
             }
