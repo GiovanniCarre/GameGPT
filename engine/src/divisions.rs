@@ -42,6 +42,8 @@ const AI_ATTACK_RATIO:f64=1.5;
 const ARMY_ATTACK_RATIO:f64=1.1;
 /// Organisation minimale d'une division d'armée pour attaquer.
 const ARMY_ATTACK_ORGANIZATION:f64=0.5;
+/// Rapport de forces au-delà duquel la défense s'effondre plus vite (voir province_battles).
+const OVERWHELM_RATIO:f64=8.;
 /// Heures de présence pour prendre une zone vide : jamais défendue, ou après la déroute de ses défenseurs.
 // Zones d'environ 5 500 km² (environ 75 km de côté) : une demi-journée pour une zone vide.
 const CAPTURE_UNDEFENDED:f64=10.;
@@ -400,9 +402,12 @@ impl Operations {
             if !defenders.is_empty()||militia>0.{
                 let pd=pd.max(1.);let total=pa+pd;
                 let attack_loss=(a_people*ATTACK_LOSS_RATE*pd/total*(pd/pa).sqrt().clamp(0.7,3.)).min(a_people);
-                let defense_loss=(d_people*DEFENSE_LOSS_RATE*pa/total*(pa/pd).sqrt().clamp(0.5,3.)).min(d_people);
+                // Défense écrasée (au-delà de 8 contre 1) : pertes et désorganisation multipliées, jusqu'à ×12.
+                // Une poignée de défenseurs ne retient plus une armée entière pendant des jours.
+                let crush=(pa/pd/OVERWHELM_RATIO).clamp(1.,12.);
+                let defense_loss=(d_people*DEFENSE_LOSS_RATE*pa/total*(pa/pd).sqrt().clamp(0.5,3.)*crush).min(d_people);
                 let attack_shock=ATTACK_SHOCK*pd/total*(pd/pa).sqrt().clamp(0.5,2.);
-                let defense_shock=DEFENSE_SHOCK*pa/total*(pa/pd).sqrt().clamp(0.5,1.6);
+                let defense_shock=DEFENSE_SHOCK*pa/total*(pa/pd).sqrt().clamp(0.5,1.6)*crush;
                 let mut losses=HashMap::<String,f64>::new();
                 for (list,loss,shock,side_people) in [(&attackers,attack_loss,attack_shock,a_people),(&defenders,defense_loss,defense_shock,d_people)]{
                     for &i in list.iter(){
