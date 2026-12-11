@@ -66,8 +66,12 @@ impl Operations {
             // Menace : armées du joueur massées à la frontière, et en guerre tous les ennemis réunis.
             let facing:f64={let fronts:Vec<u64>=self.armies.iter().filter(|a|a.country==e.profile.code&&a.front.as_deref()==Some(code.as_str())).map(|a|a.id).collect();
                 self.groups.iter().filter(|g|g.status!="destroyed"&&g.army.is_some_and(|id|fronts.contains(&id))).map(|g|g.personnel).sum()};
-            // Ennemis : le joueur compte pour ses seules armées affectées à ce front, un pays IA pour la moitié de ses forces.
-            let enemies:f64=if war{self.campaigns.iter().filter(|c|c.active&&(c.a==code||c.b==code)).map(|c|if c.a==code{c.b.clone()}else{c.a.clone()}).collect::<std::collections::BTreeSet<_>>().iter().map(|other|if *other==e.profile.code{facing}else{self.personnel(other)*0.5}).sum()}else{0.};
+            // Armée de terre entière du joueur, garnisons et divisions libres comprises.
+            let player=e.profile.code.as_str();
+            let player_ground:f64=self.groups.iter().filter(|g|g.country==player&&g.status!="destroyed"&&crate::divisions::is_ground(&g.branch)).map(|g|g.personnel).sum();
+            // Ennemis : en guerre, le joueur compte pour toute son armée de terre (au moins ses armées de ce front),
+            // un pays IA pour la moitié de ses forces. Débordé, le pays passe en mobilisation d'urgence.
+            let enemies:f64=if war{self.campaigns.iter().filter(|c|c.active&&(c.a==code||c.b==code)).map(|c|if c.a==code{c.b.clone()}else{c.a.clone()}).collect::<std::collections::BTreeSet<_>>().iter().map(|other|if *other==e.profile.code{facing.max(player_ground)}else{self.personnel(other)*0.5}).sum()}else{0.};
             let menace=facing.max(enemies);
             let own=self.personnel(&code).max(1.);
             // Rapport de force écrasant : levée en masse même avant toute perte.
@@ -79,8 +83,6 @@ impl Operations {
             // Voisin dangereux : en paix, un pays frontalier du joueur se réarme quand le joueur s'agrandit
             // (annexions en cours d'intégration ou guerre) et que son armée de terre l'écrase, même sans armée tournée vers lui.
             // L'effort suit ses dépenses publiques : un État qui dépense peu se réarme moins, un État dépensier davantage.
-            let player=e.profile.code.as_str();
-            let player_ground:f64=self.groups.iter().filter(|g|g.country==player&&g.status!="destroyed"&&crate::divisions::is_ground(&g.branch)).map(|g|g.personnel).sum();
             let expanding=!self.integrations.is_empty()||self.campaigns.iter().any(|c|c.active&&(c.a==player||c.b==player));
             let effort=(r.spending_ratio/40.).clamp(0.4,1.4);
             let wary=!war&&code!=player&&expanding&&player_ground>own*1.5&&self.land_border(n,&code,player);
