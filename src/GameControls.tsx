@@ -89,7 +89,7 @@ export function NationBar({ game, menu }: { game: GameSnapshot | null; menu: () 
   </div>;
 }
 
-/** Temps de jeu, en haut à droite : la date, pause/lecture et l’accélération ×6. */
+/** Temps de jeu, en haut à droite : la date, pause/lecture et l’accélération ×8. */
 export function TimeBar({ game, busy, control }: { game: GameSnapshot | null; busy: boolean; control: (action: string, speed?: number) => unknown }) {
   const date = new Date(game?.date || '2026-01-01T00:00:00Z');
   const ended=game?.nation?.institutions?.president==='removed';
@@ -99,6 +99,6 @@ export function TimeBar({ game, busy, control }: { game: GameSnapshot | null; bu
   return <div className="time-bar">
     <div className="game-calendar" title={`Temps mondial du jeu · UTC · ${state}`}><strong>{new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(date)}</strong><b>{String(date.getUTCHours()).padStart(2, '0')}:00</b></div>
     <button className={`time-button play-button${game?.running?' running':''}`} aria-label={game?.running ? 'Mettre en pause' : 'Reprendre le temps'} title={game?.running ? 'Pause (Espace)' : 'Lecture (Espace)'} disabled={off} onClick={() => control(game?.running ? 'pause' : 'resume')}>{game?.running ? <Pause size={15}/> : <Play size={15}/>}</button>
-    <button className={`time-button fast-button${fast?' active':''}`} aria-pressed={fast} aria-label="Accélérer ×6" title={fast?'Revenir à la vitesse normale':'Accélérer ×6'} disabled={off} onClick={() => control('speed', fast ? 1 : 6)}><FastForward size={15}/></button>
+    <button className={`time-button fast-button${fast?' active':''}`} aria-pressed={fast} aria-label="Accélérer ×8" title={fast?'Revenir à la vitesse normale':'Accélérer ×8'} disabled={off} onClick={() => control('speed', fast ? 1 : 8)}><FastForward size={15}/></button>
   </div>;
 }

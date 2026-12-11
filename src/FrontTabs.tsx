@@ -33,7 +33,7 @@ export function FrontTabs({game,targets,go}:{game:GameSnapshot;targets:FrontTarg
 }
 
 export const shortcuts:[string,string][]=[
-  ['Espace','Pause / reprendre'],['1 · 2 · 3 · 4','Vitesse ×1 · ×6 · ×24 · ×168'],['N','Avancer d’une heure (en pause)'],
+  ['Espace','Pause / reprendre'],['1 · 2 · 3 · 4','Vitesse ×1 · ×8 · ×24 · ×168'],['N','Avancer d’une heure (en pause)'],
   ['C · E · D · M','Carte classique · économique · diplomatique · militaire'],['F','Front suivant (carte militaire)'],
   ['+ · −','Zoom'],['W','Vue mondiale'],['/','Rechercher un lieu'],['S','Couper / activer les sons'],['Échap','Désélectionner, fermer'],['?','Afficher cette aide'],
 ];

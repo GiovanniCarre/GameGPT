@@ -312,7 +312,7 @@ export default function App() {
       const key=event.key.toLowerCase();
       const canControl=!s.busy&&!ended;
       if(event.key===' '){if(target?.closest('button'))return;event.preventDefault();if(canControl)void s.control(g.running?'pause':'resume');}
-      else if(['1','2','3','4'].includes(key)){if(canControl)void s.control('speed',[1,6,24,168][Number(key)-1]);}
+      else if(['1','2','3','4'].includes(key)){if(canControl)void s.control('speed',[1,8,24,168][Number(key)-1]);}
       else if(key==='n'){if(canControl&&!g.running)void s.control('step');}
       else if(key==='c')s.changeMode('political');else if(key==='e')s.changeMode('economic');else if(key==='d')s.changeMode('diplomatic');else if(key==='m')s.changeMode('military');
       else if(key==='f'){if(s.fronts.length){const next=s.fronts[(frontIndex.current+1)%s.fronts.length];s.goFront(next);}}

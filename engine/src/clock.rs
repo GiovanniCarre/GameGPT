@@ -4,7 +4,9 @@ use chrono::{Datelike, Duration, Utc};
 use serde::{Deserialize, Serialize};
 use std::time::Duration as WallDuration;
 
-pub const SPEEDS: [u32; 4] = [1, 6, 24, 168];
+pub const SPEEDS: [u32; 4] = [1, 8, 24, 168];
+/// Ancienne accélération, convertie en ×8 au chargement des sauvegardes.
+pub const LEGACY_FAST_SPEED: u32 = 6;
 /// Version des règles avec laquelle une partie a été créée : carte (provinces et villes) et système militaire.
 /// 2 : carte GameGPT. 3 : assauts de province, sans munitions ni carburant. 4 : divisions et front par province. 5 : zones militaires et armées.
 /// Une partie d’une autre version est refusée.

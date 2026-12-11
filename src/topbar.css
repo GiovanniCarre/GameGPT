@@ -56,7 +56,7 @@
 .immersive-game .map-dock.top .dock-submenu,.immersive-game .map-dock.top .dock-item:nth-last-child(-n+3) .dock-submenu{top:100%;bottom:auto;left:0;right:auto;max-height:calc(100dvh - 100px);
   border-top:2px solid var(--color-accent);border-bottom:1px solid var(--color-border);border-radius:0 0 var(--radius-card) var(--radius-card);box-shadow:var(--shadow-float);z-index:5}
 
-/* Temps de jeu, en haut à droite : date, lecture/pause, accélération ×6 */
+/* Temps de jeu, en haut à droite : date, lecture/pause, accélération ×8 */
 .immersive-game .time-bar{flex:none;display:flex;align-items:center;gap:4px;height:38px;padding:0 6px 0 14px;border:0;border-left:1px solid color-mix(in srgb,var(--color-accent) 35%,transparent);border-bottom:1px solid color-mix(in srgb,var(--color-accent) 55%,transparent);border-radius:0 0 0 8px;box-sizing:border-box}
 .immersive-game .time-bar .game-calendar{display:flex;align-items:baseline;gap:7px;min-width:0;padding:0 8px 0 0;border:0;white-space:nowrap;cursor:default}
 .immersive-game .time-bar .game-calendar strong{font:600 13px/1 var(--font-body);color:var(--color-surface)}

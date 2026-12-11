@@ -36,7 +36,7 @@ use axum::{
     routing::{get, post},
 };
 use chrono::Datelike;
-use clock::{Clock, Country, Game, MAP_VERSION, SPEEDS};
+use clock::{Clock, Country, Game, LEGACY_FAST_SPEED, MAP_VERSION, SPEEDS};
 use economy::{Economy, Policy, Profile};
 use nation::{Action, Nation, Region, RegionCatalog};
 use serde::Deserialize;
@@ -533,7 +533,7 @@ fn restore(path:&std::path::Path,countries:&[Country],profiles:&[Profile],region
         Some(mut restored)
             if [1, 2, 3].contains(&restored.schema_version)
                 && restored.elapsed_hours < 50_000_000
-                && SPEEDS.contains(&restored.speed)
+                && (SPEEDS.contains(&restored.speed) || restored.speed == LEGACY_FAST_SPEED)
                 && restored
                     .country
                     .as_ref()
@@ -548,6 +548,7 @@ fn restore(path:&std::path::Path,countries:&[Country],profiles:&[Profile],region
                 }) =>
         {
             restored.running = false;
+            if restored.speed == LEGACY_FAST_SPEED { restored.speed = SPEEDS[1]; }
             if provinces_migrated {
                 let backup=path.with_extension("before-provinces.backup.json");
                 if !backup.exists(){fs::copy(&path,&backup).expect("cannot back up save before province migration");}

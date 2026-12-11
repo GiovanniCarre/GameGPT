@@ -6,7 +6,7 @@ export type Leader = {name:string;title:string;fictional:boolean;description:str
 /** Titre affiché du dirigeant, sans la mention « du scénario » des anciens moteurs. */
 export const leaderTitle=(title?:string|null)=>(title||'Chef de l’État').replace(/\s+du scénario$/,'');
 export type GameSnapshot = { engine_id: string; has_game: boolean;start_date?: string; country: PlayableCountry | null;leader?:Leader|null; date: string; elapsed_hours: number; running: boolean; speed: number; revision: number; saved: boolean;saving?:boolean;last_saved_hour?:number|null; persistence_error: string | null; idle_paused: boolean;save_slot?:{id:string;name:string};economy:EconomyView|null;nation?:NationView|null };
-export const speeds = [1, 6, 24, 168];
+export const speeds = [1, 8, 24, 168];
 /** Une partie enregistrée : description légère renvoyée par le moteur, sans l’état complet. */
 export type SaveEntry = { id: string; name: string; country: PlayableCountry | null; date: string; elapsed_hours: number; saved_at: string | null; active?: boolean; compatible?: boolean };
 async function saveList(response: Response) {
