@@ -159,8 +159,9 @@ impl Operations {
         main.or_else(|| zones.iter().copied().find(|z| control.get(z).is_some_and(|c| c == player)))
     }
     /// Chaque jour : chaque province occupée ou annexée dont la garnison est insuffisante reçoit la division
-    /// disponible la plus proche, où qu'elle soit. En guerre, une division d'armée peut être détachée sur place
-    /// (l'armée en garde au moins deux) : pas de retour à la base. La garnison reste jusqu'à la fin de la
+    /// disponible la plus proche, où qu'elle soit. En paix, une division d'armée peut être détachée sur place
+    /// (l'armée en garde au moins deux) : pas de retour à la base. En guerre, les armées ne sont pas touchées.
+    /// Le surplus, au-delà du besoin, est rendu chaque jour. La garnison reste jusqu'à la fin de la
     /// résistance, et passe d'elle-même de l'occupation à l'annexion.
     fn dispatch_garrisons(&mut self, n: &Nation, player: &str, hour: u64) {
         let control = self.controllers(n);
@@ -184,6 +185,26 @@ impl Operations {
                 self.groups[j].automatic = false;
             }
         }
+        // Surplus : quand la résistance baisse, le besoin baisse aussi. Les divisions affectées au-delà du besoin
+        // (les plus petites et celles encore en route d'abord) redeviennent libres pour le front.
+        let mut freed: Vec<u64> = vec![];
+        for &(annexed, i, region, need) in &posts {
+            let mut present = self.garrison_in(player, region, hour);
+            let mut ids = ids_of(self, annexed, i);
+            let here = |ops: &Operations, id: u64| ops.groups.iter().find(|g| g.id == id).map(|g| if g.region_id == region { g.personnel } else { 0. }).unwrap_or(0.);
+            ids.sort_by(|a, b| here(self, *a).total_cmp(&here(self, *b)).then(a.cmp(b)));
+            let mut kept = vec![];
+            for id in ids {
+                let p = here(self, id);
+                if present - p >= need { present -= p; freed.push(id); } else { kept.push(id); }
+            }
+            if annexed { self.integrations[i].garrison_ids = kept; } else { self.insurgencies[i].garrison_ids = kept; }
+        }
+        if !freed.is_empty() {
+            for g in self.groups.iter_mut().filter(|g| freed.contains(&g.id)) { g.automatic = true; g.ai_plan = None; }
+        }
+        // En guerre, les armées gardent toutes leurs divisions : seules les divisions libres partent en garnison.
+        let at_war = self.campaigns.iter().any(|c| c.active && (c.a == player || c.b == player));
         let mut army_size = HashMap::<u64, usize>::new();
         for g in self.groups.iter().filter(|g| usable(g)) { if let Some(a) = g.army { *army_size.entry(a).or_default() += 1; } }
         let mut deficits: Vec<(bool, usize, u32, f64)> = posts.iter().map(|&(annexed, i, region, need)| {
@@ -205,7 +226,7 @@ impl Operations {
                 let candidate = self.groups.iter().enumerate()
                     .filter(|(_, g)| usable(g) && g.ready_hour <= hour && g.personnel >= 1000. && g.attack_zone.is_none() && !skip.contains(&g.id)
                         && self.landing_phase(g.id).is_none()
-                        && match g.army { None => g.automatic || (g.route.is_empty() && g.destination_zone.is_none()), Some(a) => army_size.get(&a).copied().unwrap_or(0) > 2 })
+                        && match g.army { None => g.automatic || (g.route.is_empty() && g.destination_zone.is_none()), Some(a) => !at_war && army_size.get(&a).copied().unwrap_or(0) > 2 })
                     // Les divisions libres d'abord ; une division d'armée doit être nettement plus proche pour être détachée.
                     .min_by(|(_, a), (_, b)| {
                         let score = |g: &Group| distance(g.position, goal) + if g.army.is_some() { 400. } else { 0. };
