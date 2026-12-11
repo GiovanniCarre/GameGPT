@@ -252,13 +252,15 @@ impl Military{
                 if let Some(r)=n.relations.iter_mut().find(|r|r.code==f.target){r.population=(r.population-enemy_losses).max(1.);}
                 let mut result=None;
                 if let Some(w)=n.wars.iter_mut().find(|w|w.region_id==region&&w.started_hour==f.started_hour){w.losses+=friendly;w.progress=(w.progress+gain/24.).clamp(-100.,100.);if w.progress>=100.&&has_ground{result=Some("occupied");}else if w.progress<=-100.{result=Some("defeat");}}
-                if hour%72==0&&f.enemy_air>air+home_cover+5.{let victims=(f.enemy_air-air-home_cover)*0.02;self.home_damage=(self.home_damage+0.3).min(100.);self.civilian_losses+=victims;self.last_counterstrike=Some(hour);n.demography.population=(n.demography.population-victims).max(1.);n.demography.deaths+=victims;notes.push(format!("Riposte aérienne adverse depuis le front de {} : {:.0} victimes civiles estimées dans notre pays ; le réseau et l’activité sont perturbés.",f.name,victims));}
+                if hour%72==0&&f.enemy_air>air+home_cover+5.{let victims=(f.enemy_air-air-home_cover)*0.02;self.civilian_losses+=victims;self.last_counterstrike=Some(hour);n.demography.population=(n.demography.population-victims).max(1.);n.demography.deaths+=victims;notes.push(format!("Riposte aérienne adverse depuis le front de {} : {:.0} victimes civiles estimées dans notre pays ; le réseau et l’activité sont perturbés.",f.name,victims));}
                 if hour%24==0{notes.push(format!("Rapport de {} : ravitaillement {:.0} %, contrôle aérien {:.0} %, {:.0} pertes propres cumulées.",f.name,f.supply,f.air_control,f.friendly_losses));}
                 if let Some(status)=result{self.finish_front(n,fi,code,status,&mut notes);}
             }
             let fronts=self.fronts.iter().filter(|f|f.status=="active").count() as f64;
             self.fatigue=(self.fatigue+dt*(if fronts>0.{fronts*20.}else{-25.})).clamp(0.,100.);
-            self.reputation=(self.reputation+dt*3.).min(100.);self.home_damage=(self.home_damage-dt*(2.+self.policy.logistics*20.)).max(0.);
+            self.reputation=(self.reputation+dt*3.).min(100.);
+            // Dégâts du territoire retirés du jeu : remis à zéro pour les anciennes sauvegardes.
+            self.home_damage=0.;
             self.sync_fronts(n,e,hour,&mut notes);
         }
         self.annual_upkeep=self.units.iter().filter(|u|u.status!="destroyed").map(|u|UPKEEP[index(&u.kind).unwrap()]*self.personnel_scale*(0.5+self.policy.readiness/100.)).sum::<f64>()+self.reserves*0.005+e.gdp()*(self.policy.training+self.policy.logistics)/100.;

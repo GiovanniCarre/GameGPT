@@ -431,7 +431,7 @@ impl Nation {
         e.scenario_tax_relief=self.society.annual_corporate_relief;
         e.scenario_payroll_relief=self.society.annual_payroll_relief;
         e.scenario_revenue=self.grid.annual_export_receipts+self.europe.annual_receipts;e.territorial_disruption=self.operations.territorial_impacts.iter().find(|v|v.country==e.profile.code).map(|v|v.occupation+(1.-v.occupation)*v.damage*0.8).unwrap_or(0.);
-        e.scenario_growth= -e.territorial_disruption*6.+trade.min(12.)*0.08-sanctions.min(12.)*0.05-war_pressure*WAR_GROWTH_PLAYER-self.energy.shortage*12.-self.grid.policy.rationing*0.08-self.military.policy.mobilization*0.012-self.military.home_damage*0.02-(if self.institutions.government=="caretaker"{0.3}else{0.});
+        e.scenario_growth= -e.territorial_disruption*6.+trade.min(12.)*0.08-sanctions.min(12.)*0.05-war_pressure*WAR_GROWTH_PLAYER-self.energy.shortage*12.-self.grid.policy.rationing*0.08-self.military.policy.mobilization*0.012-(if self.institutions.government=="caretaker"{0.3}else{0.});
         e.scenario_growth-=self.society.disruption("employment")*2.+self.society.disruption("defense")*0.3+self.society.disruption("health")*0.5;
         e.scenario_growth-=self.political.investigations.iter().filter(|case|case.status=="revealed").count() as f64*0.5;
         e.scenario_growth+=self.europe.growth_bonus;

@@ -517,6 +517,9 @@ impl Economy {
         let stimulus = ((a.primary - reference) / self.gdp() * 100. * 0.65 - tax_delta * 0.45)
             .clamp(-12., 12.);
         self.output_gap += (stimulus - self.output_gap) * dt * 3.;
+        // Sortie d'austérité : dès que les dépenses remontent (ou que l'économie s'est adaptée),
+        // le choc récessif cesse aussitôt au lieu de s'éteindre sur plusieurs mois.
+        if self.output_gap < 0. && stimulus > self.output_gap { self.output_gap = stimulus.min(0.); }
         let productivity = (self.services[2] - 100.) * 0.008
             + (self.services[6] - 100.) * 0.012
             + (self.services[7] - 100.) * 0.015
@@ -530,7 +533,8 @@ impl Economy {
                         (self.profile.inflation + 2.).clamp(2., 25.)
                     }))
         .clamp(-20., 40.);
-        self.growth += (target - self.growth) * dt * 2.;
+        // La reprise est rapide (environ un mois), la dégradation reste progressive (environ six mois).
+        self.growth += (target - self.growth) * (dt * if target > self.growth { 12. } else { 2. }).min(1.);
         self.inflation +=
             ((self.profile.inflation + 0.22 * self.output_gap + self.price_shock * 4. + self.scenario_inflation)
                 .clamp(-3., 200.)

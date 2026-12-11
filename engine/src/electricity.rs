@@ -93,7 +93,7 @@ impl Grid{
         self.demand_gw=self.gross_demand_gw*(1.-self.policy.rationing/100.);
         self.losses+=( (7.-self.policy.maintenance*4.-(e.services[6]-100.)*0.02).clamp(2.,15.)-self.losses)*dt;
         let fronts=n.wars.iter().filter(|w|w.active).count() as f64;
-        let maintain=(0.9+self.policy.maintenance*0.3).clamp(0.65,1.);let availability=(1.-fronts*0.04-n.military.home_damage*0.003).max(0.4);
+        let maintain=(0.9+self.policy.maintenance*0.3).clamp(0.65,1.);let availability=(1.-fronts*0.04).max(0.4);
         let daylight=(12.-season*3.).clamp(8.,16.);let solar=if (time-12.).abs()<daylight/2.{(std::f64::consts::PI*(time-12.)/daylight).cos()*0.65}else{0.};
         let factors=[0.78,0.75,0.7,(0.4*(1.+season*0.2)).clamp(0.15,0.65),(0.3*(1.+season*0.2+0.15*(hour as f64/18.).sin())).clamp(0.1,0.6),solar];
         for (i,plant) in self.plants.iter_mut().enumerate(){plant.capacity_gw=(plant.capacity_gw*(1.-0.002*dt)).max(0.);plant.available_gw=plant.capacity_gw*factors[i]*maintain*availability*self.policy.dispatch[i]/100.;plant.generation_gw=0.;}
