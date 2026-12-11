@@ -274,6 +274,11 @@ pub struct Economy {
     #[serde(default)] pub annexed_reference: f64,
     #[serde(default)] pub bond_debt: f64,
     #[serde(default)] pub bond_interest: f64,
+    /// Niveau de dépenses auquel l'économie s'est habituée, en part de la référence complète
+    /// (ministères à 100 % et services des territoires annexés). 0 : pas encore initialisé (1).
+    #[serde(default)] pub spending_norm: f64,
+    /// Pression fiscale (% du PIB) à laquelle l'économie s'est habituée. 0 : pas encore initialisée.
+    #[serde(default)] pub revenue_norm: f64,
 }
 #[derive(Clone, Serialize)]
 pub struct TaxRevenue {
@@ -337,7 +342,7 @@ impl Economy {
             history: vec![],
             decisions: vec![],
             scenario_spending: 0., scenario_revenue:0.,territorial_disruption:0., scenario_tax_relief:0., scenario_payroll_relief:0., scenario_growth: 0., scenario_inflation: 0., annexed_reference: 0.,
-            bond_debt:0.,bond_interest:0.,
+            bond_debt:0.,bond_interest:0.,spending_norm:1.,revenue_norm:0.,
         };
         e.record(0);
         e
@@ -498,8 +503,17 @@ impl Economy {
             self.debt -= repayment;
             self.cash += -funding - repayment-settled;
         }
-        let tax_delta = a.revenue / self.gdp() * 100. - self.profile.revenue_ratio;
-        let reference = self.baseline_primary() * self.consumer_index + self.annexed_reference;
+        // Une coupe ou une hausse budgétaire est un choc, pas un régime permanent : l'économie s'habitue
+        // au nouveau niveau de dépenses et d'impôts en environ deux ans, et la croissance revient à son rythme normal.
+        let full_reference = self.baseline_primary() * self.consumer_index + self.annexed_reference;
+        let revenue_ratio = a.revenue / self.gdp() * 100.;
+        if self.spending_norm <= 0. { self.spending_norm = 1.; }
+        if self.revenue_norm <= 0. { self.revenue_norm = self.profile.revenue_ratio; }
+        let tax_delta = revenue_ratio - self.revenue_norm;
+        let reference = full_reference * self.spending_norm;
+        let adapt = (dt * 1.5).min(1.);
+        self.spending_norm = (self.spending_norm + (a.primary / full_reference.max(1.) - self.spending_norm) * adapt).clamp(0.2, 3.);
+        self.revenue_norm = (self.revenue_norm + (revenue_ratio - self.revenue_norm) * adapt).clamp(5., 90.);
         let stimulus = ((a.primary - reference) / self.gdp() * 100. * 0.65 - tax_delta * 0.45)
             .clamp(-12., 12.);
         self.output_gap += (stimulus - self.output_gap) * dt * 3.;
