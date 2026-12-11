@@ -54,7 +54,7 @@ const INTEGRATION_MONTHS: f64 = 24.;
 const MONTH: u64 = 720;
 /// À résistance 100 : part de la production de la province perdue, et garnison exigée par habitant.
 const INTEGRATION_OUTPUT_LOSS: f64 = 0.6;
-const INTEGRATION_MANPOWER: f64 = 0.02;
+const INTEGRATION_MANPOWER: f64 = 0.012;
 /// Garnison exigée par une province annexée, selon sa population et sa résistance.
 fn garrison_need(v: &Integration) -> f64 { v.population * INTEGRATION_MANPOWER * v.resistance / 100. }
 

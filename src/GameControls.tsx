@@ -38,7 +38,7 @@ const signed=(n:number,digits=1)=>`${n>0?'+':''}${decimal(n,digits)}`;
 type Stat={key:string;Icon:LucideIcon;value:string;label:string;detail:ReactNode;text?:string;tone?:'good'|'bad'};
 
 /** Garnison exigée par habitant d'une province annexée, à résistance 100 (même valeur que le moteur). */
-const INTEGRATION_MANPOWER=0.02;
+const INTEGRATION_MANPOWER=0.012;
 
 /** Effectifs à la manière de HOI4 : où sont les hommes, et combien on peut encore en lever. */
 function manpower(game:GameSnapshot):{available:number;detail:ReactNode;text:string;tone?:'good'|'bad'}|null{

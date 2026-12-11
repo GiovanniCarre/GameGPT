@@ -11,7 +11,7 @@ export function MilitaryReports({game}:{game:GameSnapshot}){
  const rebels=(o.rebels||[]).filter(r=>r.status==='active');
  const unrest=[...(o.insurgencies||[])].sort((a,b)=>b.resistance-a.resistance);
  const integrations=[...(o.integrations||[])].sort((a,b)=>b.resistance-a.resistance);
- const tiedUp=integrations.reduce((s,v)=>s+v.population*0.02*v.resistance/100,0);
+ const tiedUp=integrations.reduce((s,v)=>s+v.population*0.012*v.resistance/100,0);
  // Garnison présente : divisions terrestres prêtes stationnées dans la province (même règle que le moteur).
  const present=(region:number)=>o.groups.filter(g=>g.country===code&&g.status!=='destroyed'&&isGround(g.branch)&&g.ready_hour<=game.elapsed_hours&&g.personnel>0&&g.region_id===region).reduce((s,g)=>s+g.personnel,0);
  const reports=[...o.reports].reverse().filter(r=>r.country===code).slice(0,30);
@@ -24,7 +24,7 @@ export function MilitaryReports({game}:{game:GameSnapshot}){
   </article>}
   {integrations.length>0&&<article className="operation-form"><h3>Territoires annexés · intégration</h3>
    <small>Chaque province annexée exige une garnison de vraies divisions ({troopCount(tiedUp)} soldats en tout aujourd’hui) et bride son économie. Les divisions libres hors armée s’y rendent automatiquement. Garnison complète : la résistance baisse chaque mois et s’éteint en deux ans au plus ; garnison insuffisante : elle remonte et la production retenue avec elle.</small>
-   {integrations.map(v=><div className="nation-data-row" key={'integration-'+v.region_id}><span><strong>{v.name}</strong><small>Prise à {name(v.original)} · garnison {troopCount(present(v.region_id))} / {troopCount(v.population*0.02*v.resistance/100)} exigés · économie à {decimal(100-60*v.resistance/100,0)} %</small></span><strong>{decimal(v.resistance,0)}/100</strong></div>)}
+   {integrations.map(v=><div className="nation-data-row" key={'integration-'+v.region_id}><span><strong>{v.name}</strong><small>Prise à {name(v.original)} · garnison {troopCount(present(v.region_id))} / {troopCount(v.population*0.012*v.resistance/100)} exigés · économie à {decimal(100-60*v.resistance/100,0)} %</small></span><strong>{decimal(v.resistance,0)}/100</strong></div>)}
   </article>}
   {wars.map(c=><details className="defense-fold" key={c.id}><summary>Bilan · {name(c.a)} / {name(c.b)}</summary><div className="defense-fold-body"><WarReport game={game} briefing={liveWarBriefing(game,c)} live/></div></details>)}
   <details className="defense-fold"><summary>Journal militaire et frappes</summary><div className="defense-fold-body">
